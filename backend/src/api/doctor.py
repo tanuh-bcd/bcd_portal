@@ -73,7 +73,6 @@ def _get_attachment_flags(assessment):
         "has_us_video": "SMR" if smr else ("Yes" if has_us_video else ""),
         "has_us_reading": "SMR" if smr else ("Yes" if has_us_reading else ""),
         "has_biopsy": 'biopsy_reading' in att_types,
-        "has_annotations": any(t.startswith('annot_') for t in att_types),
         "has_additional_docs": any(t.startswith('additional_') for t in att_types),
     }
 
@@ -124,7 +123,6 @@ def _get_pilot_deployment_sessions(pilot_db: Session, institute_names: list) -> 
             "has_us_video": "",
             "has_us_reading": "",
             "has_biopsy": False,
-            "has_annotations": False,
             "has_additional_docs": False,
         })
     return result

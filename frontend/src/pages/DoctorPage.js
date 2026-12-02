@@ -270,7 +270,6 @@ const DoctorPage = ({ isEmbedded = false }) => {
              <th style={thCenterStyle}>Mammography + Report</th>
             <th style={thCenterStyle}>Breast Ultrasound + Report</th>
             <th style={thCenterStyle}>Biopsy</th>
-            <th style={thCenterStyle}>Annotations</th>
             <th style={thCenterStyle}>Additional Docs</th>
             <th style={thCenterStyle}>Actions</th>
           </tr>
@@ -342,9 +341,6 @@ const DoctorPage = ({ isEmbedded = false }) => {
               </td>
               <td style={statusCellStyle(session.has_biopsy)}>
                 {session.has_biopsy ? 'Yes' : 'No'}
-              </td>
-              <td style={statusCellStyle(session.has_annotations)}>
-                {session.has_annotations ? 'Yes' : 'No'}
               </td>
               <td style={statusCellStyle(session.has_additional_docs)}>
                 {session.has_additional_docs ? 'Yes' : 'No'}
