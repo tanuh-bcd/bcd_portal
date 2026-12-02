@@ -130,17 +130,6 @@ class TestUploadUrlEndpoint:
             assert res.status_code == 200
             assert "ultrasound" in res.json()["blob_path"]
 
-    def test_generates_url_for_annotation(self, client, seed_hospital_and_user):
-        with _mock_gcs()[0]:
-            token = _clinician_token()
-            res = client.post("/api/v1/patient/upload-url", data={
-                "file_type": "annot_cc_left",
-                "file_name": "annotation.dcm",
-                "session_id": "test-session-annot",
-            }, headers={"Authorization": f"Bearer {token}"})
-            assert res.status_code == 200
-            assert "annotation" in res.json()["blob_path"]
-
     def test_rejects_unauthenticated_request(self, client):
         res = client.post("/api/v1/patient/upload-url", data={
             "file_type": "mammo_cc_left",
@@ -240,19 +229,6 @@ class TestUploadCompleteEndpoint:
             "file_type": "us_video",
             "file_name": "ultrasound.dcm",
             "gcs_url": "gs://bucket/path/us.dcm",
-            "mime_type": "application/dicom",
-        }, headers={"Authorization": f"Bearer {token}"})
-        assert res.status_code == 200
-
-    def test_records_annotation_upload(self, client, seed_hospital_and_user):
-        session_id = _start_questionnaire_session(client)
-        token = _clinician_token()
-
-        res = client.post("/api/v1/patient/upload-complete", data={
-            "session_id": session_id,
-            "file_type": "annot_cc_left",
-            "file_name": "annot.dcm",
-            "gcs_url": "gs://bucket/path/annot.dcm",
             "mime_type": "application/dicom",
         }, headers={"Authorization": f"Bearer {token}"})
         assert res.status_code == 200
@@ -406,30 +382,8 @@ class TestAssessmentWithFileUpload:
             atts = res.json().get("attachments", [])
             assert any(a["file_type"] == "biopsy_reading" for a in atts)
 
-    def test_assessment_with_annotation_files(self, client, seed_hospital_and_user):
-        session_id = _start_questionnaire_session(client)
-        token = _clinician_token()
-
-        gcs_patch, upload_patch = _mock_gcs()
-        with gcs_patch, upload_patch:
-            data = self._base_assessment_data(session_id)
-            files = {
-                "annot_cc_left": _make_fake_dicom("annot_cc_l.dcm"),
-                "annot_cc_right": _make_fake_dicom("annot_cc_r.dcm"),
-                "annot_mlo_left": _make_fake_dicom("annot_mlo_l.dcm"),
-                "annot_mlo_right": _make_fake_dicom("annot_mlo_r.dcm"),
-            }
-            res = client.post("/api/v1/patient/assessment",
-                data=data, files=files,
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            assert res.status_code == 200
-            att_types = {a["file_type"] for a in res.json().get("attachments", [])}
-            for annot in ["annot_cc_left", "annot_cc_right", "annot_mlo_left", "annot_mlo_right"]:
-                assert annot in att_types
-
     def test_assessment_with_all_file_types(self, client, seed_hospital_and_user):
-        """Full upload: all 4 mammo views + reports + US + biopsy + annotations."""
+        """Full upload: all 4 mammo views + reports + US + biopsy."""
         session_id = _start_questionnaire_session(client)
         token = _clinician_token()
 
@@ -445,10 +399,6 @@ class TestAssessmentWithFileUpload:
                 "us_video": _make_fake_dicom("us.dcm"),
                 "us_reading": ("us_report.pdf", io.BytesIO(b"%PDF"), "application/pdf"),
                 "biopsy_doc": ("biopsy.pdf", io.BytesIO(b"%PDF"), "application/pdf"),
-                "annot_cc_left": _make_fake_dicom("annot_cc_l.dcm"),
-                "annot_cc_right": _make_fake_dicom("annot_cc_r.dcm"),
-                "annot_mlo_left": _make_fake_dicom("annot_mlo_l.dcm"),
-                "annot_mlo_right": _make_fake_dicom("annot_mlo_r.dcm"),
             }
             res = client.post("/api/v1/patient/assessment",
                 data=data, files=files,
@@ -459,7 +409,6 @@ class TestAssessmentWithFileUpload:
             expected = {
                 "mammo_cc_left", "mammo_cc_right", "mammo_mlo_left", "mammo_mlo_right",
                 "mammo_reading", "us_video", "us_reading", "biopsy_reading",
-                "annot_cc_left", "annot_cc_right", "annot_mlo_left", "annot_mlo_right",
             }
             assert expected.issubset(att_types)
 
@@ -593,7 +542,6 @@ class TestAttachmentFlags:
         assert flags["has_us_video"] == ""
         assert flags["has_us_reading"] == ""
         assert flags["has_biopsy"] is False
-        assert flags["has_annotations"] is False
 
     def test_empty_assessment_no_attachments(self):
         from backend.src.api.doctor import _get_attachment_flags
@@ -652,16 +600,6 @@ class TestAttachmentFlags:
         assessment.attachments = [MagicMock(file_type="biopsy_reading")]
         flags = _get_attachment_flags(assessment)
         assert flags["has_biopsy"] is True
-
-    def test_annotation_flag(self):
-        from backend.src.api.doctor import _get_attachment_flags
-        assessment = MagicMock()
-        assessment.attachments = [
-            MagicMock(file_type="annot_cc_left"),
-            MagicMock(file_type="annot_mlo_right"),
-        ]
-        flags = _get_attachment_flags(assessment)
-        assert flags["has_annotations"] is True
 
     def test_smr_flag_all_mammo_and_us_reading_no_mammo_reading_no_us_video(self):
         """SMR = all 4 mammo views + us_reading, but NO mammo_reading and NO us_video."""
@@ -919,11 +857,6 @@ class TestFileTypeMap:
         from backend.src.api.patient import FILE_TYPE_MAP
         for ft in ["mammo_dicom", "mammo_cc_left", "mammo_cc_right", "mammo_mlo_left", "mammo_mlo_right"]:
             assert FILE_TYPE_MAP[ft] == "mammogram", f"{ft} should map to 'mammogram'"
-
-    def test_annotation_types(self):
-        from backend.src.api.patient import FILE_TYPE_MAP
-        for ft in ["annot_cc_left", "annot_cc_right", "annot_mlo_left", "annot_mlo_right"]:
-            assert FILE_TYPE_MAP[ft] == "annotation", f"{ft} should map to 'annotation'"
 
     def test_report_types(self):
         from backend.src.api.patient import FILE_TYPE_MAP

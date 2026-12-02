@@ -657,32 +657,6 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
           </div>
         </div>
 
-        {/* Annotations */}
-        <div style={styles.card}>
-          <div style={{ ...styles.cardHeader, background: 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)' }}>
-            <span style={styles.cardHeaderIcon}>&#9998;</span> Mammography Annotations
-          </div>
-          <div style={styles.cardBody}>
-            <div style={{ fontSize: 13, color: '#666', marginBottom: 14 }}>Upload annotated images for each mammography view</div>
-            <div style={responsiveGrid(240, 20)}>
-              <div>
-                <div style={{ textAlign: 'center', fontWeight: 600, color: '#7c3aed', marginBottom: 10, fontSize: 14 }}>Left Breast</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <ResumableUpload label="CC Left Annotation" hint=".dcm (up to 100MB)" accept=".dcm,application/dicom" fileType="annot_cc_left" sessionId={sessionId} existing={getAttachmentByType('annot_cc_left')} onView={setViewingAttachment} readOnly={readOnly} />
-                  <ResumableUpload label="MLO Left Annotation" hint=".dcm (up to 100MB)" accept=".dcm,application/dicom" fileType="annot_mlo_left" sessionId={sessionId} existing={getAttachmentByType('annot_mlo_left')} onView={setViewingAttachment} readOnly={readOnly} />
-                </div>
-              </div>
-              <div>
-                <div style={{ textAlign: 'center', fontWeight: 600, color: '#7c3aed', marginBottom: 10, fontSize: 14 }}>Right Breast</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <ResumableUpload label="CC Right Annotation" hint=".dcm (up to 100MB)" accept=".dcm,application/dicom" fileType="annot_cc_right" sessionId={sessionId} existing={getAttachmentByType('annot_cc_right')} onView={setViewingAttachment} readOnly={readOnly} />
-                  <ResumableUpload label="MLO Right Annotation" hint=".dcm (up to 100MB)" accept=".dcm,application/dicom" fileType="annot_mlo_right" sessionId={sessionId} existing={getAttachmentByType('annot_mlo_right')} onView={setViewingAttachment} readOnly={readOnly} />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
         {/* Additional Documents */}
         <div style={styles.card}>
           <div style={{ ...styles.cardHeader, background: 'linear-gradient(135deg, #0d6efd 0%, #0a58ca 100%)' }}>
