@@ -86,13 +86,14 @@ REPORT_FOLDER_SEGMENT = "REPORT"
 
 def count_source_bucket_cases(source_bucket: str, source_prefix: str = SOURCE_INCOMING_PREFIX) -> dict:
     """
-    Read-only: counts retrospective cases sitting under `source_prefix` in
-    `source_bucket`. One case == one file under a `REPORT/` folder; this is
-    depth-agnostic because institute folders aren't all laid out the same way
-    (some have a BIRADS_<class>/ level between institute and subject, some
-    don't), but every case consistently has exactly one REPORT/<file> per
-    case regardless of depth. Grouped by institute (the path segment right
-    after `source_prefix`). Makes no writes to GCS or the DB.
+    Read-only: counts retrospective cases under `source_prefix` in
+    `source_bucket`, independent of folder layout. A case is a folder that
+    holds at least one report (a PDF, or any file inside a `REPORT/` folder)
+    and at least one DICOM (.dcm) somewhere at or below it. If the report is
+    in a `REPORT/` folder, the case folder is that folder's parent; otherwise
+    it is the folder containing the report. Multiple reports in one case
+    count once. Grouped by institute (the path segment right after
+    `source_prefix`). Makes no writes to GCS or the DB.
     """
     if not source_bucket:
         raise Exception("Source bucket not configured")
@@ -100,17 +101,31 @@ def count_source_bucket_cases(source_bucket: str, source_prefix: str = SOURCE_IN
     client = _get_storage_client()
     blobs = client.list_blobs(source_bucket, prefix=source_prefix)
 
-    institute_counts: dict[str, int] = {}
+    report_cases: set[tuple] = set()
+    dicom_dirs: set[tuple] = set()  # every folder that is, or contains, a DICOM
     for blob in blobs:
         if blob.name.endswith("/"):
             continue
-        remainder = blob.name[len(source_prefix):].split("/")
-        if len(remainder) < 2:
+        parts = blob.name[len(source_prefix):].split("/")
+        folders, filename = tuple(parts[:-1]), parts[-1].lower()
+        if len(folders) < 2:  # need <institute>/<case>/...
             continue
-        if REPORT_FOLDER_SEGMENT not in remainder[:-1]:
+        if filename.endswith(".dcm"):
+            for i in range(2, len(folders) + 1):
+                dicom_dirs.add(folders[:i])
+        if REPORT_FOLDER_SEGMENT in folders:
+            case = folders[:folders.index(REPORT_FOLDER_SEGMENT)]
+        elif filename.endswith(".pdf"):
+            case = folders
+        else:
             continue
-        institute = remainder[0]
-        institute_counts[institute] = institute_counts.get(institute, 0) + 1
+        if len(case) >= 2:
+            report_cases.add(case)
+
+    institute_counts: dict[str, int] = {}
+    for case in report_cases:
+        if case in dicom_dirs:
+            institute_counts[case[0]] = institute_counts.get(case[0], 0) + 1
 
     institutes = [
         {"institute_code": name, "case_count": count}
