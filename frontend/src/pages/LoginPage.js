@@ -116,7 +116,7 @@ const LoginPage = () => {
           AI enabled Breast Cancer Risk Prediction Tool
         </h1>
         <p className="login-subtitle">
-          PinkShieldAI
+          Smart Breast Health Screening
         </p>
       </header>
 
