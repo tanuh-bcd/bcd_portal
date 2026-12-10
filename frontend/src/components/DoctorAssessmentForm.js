@@ -496,11 +496,11 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
           </div>
         </div>
 
-        {/* PinkShieldAI Risk Stratification */}
+        {/* Risk Stratification */}
         {snehithaRisk && (
           <div style={styles.card}>
             <div style={{ ...styles.cardHeader, background: 'linear-gradient(135deg, #e91e8c 0%, #c2185b 100%)' }}>
-              <span style={styles.cardHeaderIcon}>&#9829;</span> PinkShieldAI Risk Stratification
+              <span style={styles.cardHeaderIcon}>&#9829;</span> Risk Stratification
             </div>
             <div style={{ ...styles.cardBody, textAlign: 'center' }}>
               <div style={{ marginTop: 4, display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>

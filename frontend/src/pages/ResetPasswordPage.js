@@ -108,7 +108,7 @@ const ResetPasswordPage = () => {
           AI enabled Breast Cancer Risk Prediction Tool
         </h1>
         <p style={{ color: '#e91e8c', fontWeight: 800, fontSize: '1.5rem', fontFamily: "'Poppins', sans-serif", letterSpacing: '1px', textTransform: 'uppercase', margin: 0 }}>
-          PinkShieldAI
+          Smart Breast Health Screening
         </p>
       </header>
 
