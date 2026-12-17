@@ -80,6 +80,14 @@ def _get_active_thresholds(app_db: Session):
         .all()
     )
 
+def _to_number(value):
+    """Return value as a float if it is numeric (e.g. "27"), else None."""
+    try:
+        return float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
 def calculate_snehitha_risk(
     form_data: dict,
     weights: Dict[str, float],
@@ -89,7 +97,14 @@ def calculate_snehitha_risk(
         age = int(form_data.get("V2_Q03", 0) or 0)
         age_at_menarche = int(form_data.get("V2_Q11A", 0) or 0)
         irregular_cycles = 1 if form_data.get("V2_Q11_CYCLES") == "No" else 0
-        breastfeeding_24m = 1 if form_data.get("V2_Q13E") == "Greater than 24 months" else 0
+        # V2_Q13E is now a number of months (or "I don't know"); the old
+        # range label is still accepted for previously collected answers.
+        breastfeeding_raw = form_data.get("V2_Q13E")
+        breastfeeding_months = _to_number(breastfeeding_raw)
+        breastfeeding_24m = 1 if (
+            breastfeeding_raw == "Greater than 24 months"
+            or (breastfeeding_months is not None and breastfeeding_months > 24)
+        ) else 0
         first_degree_relatives = 1 if form_data.get("V2_Q17A") == "First Order (Mother, Sibling, Father)" else 0
         # Version 2 intentionally has no previous-biopsy question.
         previous_biopsy = 0
@@ -105,8 +120,15 @@ def calculate_snehitha_risk(
         is_nullipara = form_data.get("Q14") == "No"
         age_first_birth = form_data.get("Q16")
 
-    age_first_birth_25_29 = age_first_birth == "25 to 29"
-    age_first_birth_gte30 = age_first_birth == "After 30"
+    # Age at first birth may be a number of years (V2 numeric input) or one
+    # of the legacy range labels.
+    age_first_birth_years = _to_number(age_first_birth)
+    if age_first_birth_years is not None:
+        age_first_birth_25_29 = 25 <= age_first_birth_years < 30
+        age_first_birth_gte30 = age_first_birth_years >= 30
+    else:
+        age_first_birth_25_29 = age_first_birth == "25 to 29"
+        age_first_birth_gte30 = age_first_birth == "After 30"
 
     age_first_live_birth_2529_or_nullipara = 1 if (is_nullipara or age_first_birth_25_29) else 0
     age_first_live_birth_30_or_more = 1 if age_first_birth_gte30 else 0
