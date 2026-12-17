@@ -195,3 +195,36 @@ class TestSessionStart:
         db.execute(text("DELETE FROM session_table WHERE session_id = :sid"), {"sid": data["sessionId"]})
         db.commit()
         db.close()
+
+
+class TestV2NumericRiskInputs:
+    """13a (age at first birth) and 13f (breastfeeding months) arrive as numbers."""
+
+    WEIGHTS = {
+        "intercept": 0.0, "age": 0.0, "age_at_menarche": 0.0,
+        "irregular_cycles": 0.0, "breastfeeding_24m": 1.0,
+        "first_degree_relatives": 0.0, "previous_biopsy": 0.0,
+        "age_first_live_birth_2529_or_nullipara": 2.0,
+        "age_first_live_birth_30_or_more": 4.0,
+    }
+
+    def _risk(self, **answers):
+        from backend.src.api.public import calculate_snehitha_risk
+        form = {"V2_Q03": "40", "V2_Q11A": "13", "V2_Q13": "Yes", **answers}
+        return float(calculate_snehitha_risk(form, self.WEIGHTS, questionnaire_version=2))
+
+    def test_numeric_matches_legacy_labels(self):
+        assert self._risk(V2_Q13_AGE_FIRST_BIRTH="27") == self._risk(V2_Q13_AGE_FIRST_BIRTH="25 to 29")
+        assert self._risk(V2_Q13_AGE_FIRST_BIRTH="31") == self._risk(V2_Q13_AGE_FIRST_BIRTH="After 30")
+        assert self._risk(V2_Q13E="30") == self._risk(V2_Q13E="Greater than 24 months")
+
+    def test_numeric_boundaries(self):
+        baseline = self._risk()
+        assert self._risk(V2_Q13_AGE_FIRST_BIRTH="24") == baseline
+        assert self._risk(V2_Q13_AGE_FIRST_BIRTH="25") > baseline
+        assert self._risk(V2_Q13_AGE_FIRST_BIRTH="30") > self._risk(V2_Q13_AGE_FIRST_BIRTH="29")
+        assert self._risk(V2_Q13E="24") == baseline
+        assert self._risk(V2_Q13E="25") > baseline
+
+    def test_unknown_breastfeeding_is_not_counted(self):
+        assert self._risk(V2_Q13E="I don't know") == self._risk()

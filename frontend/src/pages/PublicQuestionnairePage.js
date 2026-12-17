@@ -6,7 +6,38 @@ import ThankYou from '../components/ThankYou.jsx';
 
 const API_URL = process.env.REACT_APP_API_URL || '';
 
-const PublicQuestionnairePage = ({ lockedHospitalName = '' }) => {
+// Questions forced mandatory on the frontend regardless of the DB is_required
+// flag. Labels are the on-screen numbers. Conditional follow-ups are still only
+// validated when they are visible, so hidden follow-ups never block submit.
+const FRONTEND_REQUIRED_KEYS = new Set([
+  'V2_Q11',        // 11  menstrual/surgical status
+  'V2_Q11A',       // 11a age at first period
+  'V2_Q11_CYCLES', // 11b menstrual cycles regular
+  'V2_Q11B',       // 11c age at menopause/surgery
+  'V2_Q17',        // 16  relatives diagnosed with cancer
+  'V2_Q19',        // 18  undergone breast examination
+  'V2_Q22',        // 21  fertility treatments
+  'V2_Q23',        // 22  contraception methods
+  'V2_Q24',        // 23  hormone replacement therapy
+  'V2_Q25',        // 24  PCOS
+]);
+
+// Questions rendered as numeric inputs instead of the DB's range options, for
+// precision. The backend risk score buckets these numbers (see public.py).
+const NUMERIC_OVERRIDES = {
+  // 13a age at first child birth, in years
+  V2_Q13_AGE_FIRST_BIRTH: {
+    type: 'number', min: 10, max: 60, step: 1, integerOnly: true,
+    placeholder: 'e.g., 25 (years)', clearAnswers: true,
+  },
+  // 13f total breastfeeding duration, in months; keeps the "I don't know" choice
+  V2_Q13E: {
+    type: 'number_or_unknown', min: 0, max: 360, step: 1, integerOnly: true,
+    placeholder: 'e.g., 18 (months)', clearAnswers: false,
+  },
+};
+
+const PublicQuestionnairePage = () => {
   const [step, setStep] = useState('consent');
   const [sessionId, setSessionId] = useState(null);
   const [questionnaireVersion, setQuestionnaireVersion] = useState(null);
@@ -59,9 +90,12 @@ const PublicQuestionnairePage = ({ lockedHospitalName = '' }) => {
         || key === 'V2_Q13D_TRIMESTERS';
       const isEthnicityQuestion = key === 'V2_Q18';
       const isInstitutionQuestion = key === 'V2_Q02';
-      localized[key] = { question: row.question_text, answers: row.options.map(option => option.option_label) };
-      english[key] = { question: row.question_text, answers: row.options.map(option => option.option_value) };
-      configs.set(row.id, {
+      const numericOverride = NUMERIC_OVERRIDES[key];
+      // A plain number input only renders when the question has no options.
+      const dropOptions = Boolean(numericOverride?.clearAnswers);
+      localized[key] = { question: row.question_text, answers: dropOptions ? [] : row.options.map(option => option.option_label) };
+      english[key] = { question: row.question_text, answers: dropOptions ? [] : row.options.map(option => option.option_value) };
+      const config = {
         key,
         type: isInstitutionQuestion
           ? 'hospital-select'
@@ -70,7 +104,7 @@ const PublicQuestionnairePage = ({ lockedHospitalName = '' }) => {
           : (isEthnicityQuestion
             ? 'compact_dropdown'
             : (row.input_type || (row.response_type === 'numbers_only' ? 'number' : 'text'))),
-        required: row.is_required,
+        required: Boolean(row.is_required) || FRONTEND_REQUIRED_KEYS.has(key),
         min: row.min_value == null ? undefined : Number(row.min_value),
         max: row.max_value == null ? undefined : Number(row.max_value),
         step: row.step_value == null ? undefined : Number(row.step_value),
@@ -82,7 +116,12 @@ const PublicQuestionnairePage = ({ lockedHospitalName = '' }) => {
         triggerAnswer: row.trigger_answer,
         section: row.section || 'Questionnaire',
         subQuestions: [],
-      });
+      };
+      if (numericOverride) {
+        Object.assign(config, numericOverride);
+        delete config.clearAnswers;
+      }
+      configs.set(row.id, config);
     });
 
     const sections = new Map();
@@ -223,7 +262,6 @@ const PublicQuestionnairePage = ({ lockedHospitalName = '' }) => {
           formStructure={formStructure}
           questionnaireData={questionnaireData}
           questionnaireDataEn={questionnaireDataEn}
-          lockedHospitalName={lockedHospitalName}
         />
       )}
       {questionLoadError && step === 'consent' && (
