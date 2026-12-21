@@ -230,7 +230,7 @@ const Toggle = ({ label, checked, onChange, disabled }) => (
   </div>
 );
 
-const BreastPanel = ({ side, data, onChange, readOnly }) => {
+const BreastPanel = ({ side, data, onChange, readOnly, requireFields = true }) => {
   const set = (key, val) => !readOnly && onChange({ ...data, [key]: val });
   const sideLabel = side === 'right' ? 'Right' : 'Left';
 
@@ -243,15 +243,15 @@ const BreastPanel = ({ side, data, onChange, readOnly }) => {
       {/* BIRADS + Density at top (required) */}
       <div style={{ marginBottom: 16 }}>
         <div style={{ marginBottom: 12 }}>
-          <label style={{ ...styles.label, color: '#14868C', fontWeight: 600 }}>BIRADS Category {!readOnly && <span style={{ color: '#dc3545' }}>*</span>}</label>
-          <select disabled={readOnly} style={{ ...styles.select, borderColor: !readOnly && !data.birads ? '#dc3545' : '#d0d7de' }} value={data.birads || ''} onChange={(e) => { const v = e.target.value; onChange({ ...data, birads: v, birads_4_sub: v === '4' ? (data.birads_4_sub || '') : '' }); }}>
+          <label style={{ ...styles.label, color: '#14868C', fontWeight: 600 }}>BIRADS Category {requireFields && !readOnly && <span style={{ color: '#dc3545' }}>*</span>}</label>
+          <select disabled={readOnly} style={{ ...styles.select, borderColor: requireFields && !readOnly && !data.birads ? '#dc3545' : '#d0d7de' }} value={data.birads || ''} onChange={(e) => { const v = e.target.value; onChange({ ...data, birads: v, birads_4_sub: v === '4' ? (data.birads_4_sub || '') : '' }); }}>
             <option value="">Select BIRADS</option>
             {BIRADS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
         {data.birads === '4' && (
           <div style={{ marginBottom: 12 }}>
-            <label style={{ ...styles.label, color: '#14868C', fontWeight: 600 }}>BIRADS 4 Sub-category {!readOnly && <span style={{ color: '#dc3545' }}>*</span>}</label>
+            <label style={{ ...styles.label, color: '#14868C', fontWeight: 600 }}>BIRADS 4 Sub-category {requireFields && !readOnly && <span style={{ color: '#dc3545' }}>*</span>}</label>
             <select disabled={readOnly} style={styles.select} value={data.birads_4_sub || ''} onChange={(e) => set('birads_4_sub', e.target.value)}>
               <option value="">Select sub-category</option>
               {BIRADS_4_SUB.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -259,8 +259,8 @@ const BreastPanel = ({ side, data, onChange, readOnly }) => {
           </div>
         )}
         <div>
-          <label style={{ ...styles.label, color: '#14868C', fontWeight: 600 }}>ACR Breast Density {!readOnly && <span style={{ color: '#dc3545' }}>*</span>}</label>
-          <select disabled={readOnly} style={{ ...styles.select, borderColor: !readOnly && !data.density ? '#dc3545' : '#d0d7de' }} value={data.density || ''} onChange={(e) => set('density', e.target.value)}>
+          <label style={{ ...styles.label, color: '#14868C', fontWeight: 600 }}>ACR Breast Density {requireFields && !readOnly && <span style={{ color: '#dc3545' }}>*</span>}</label>
+          <select disabled={readOnly} style={{ ...styles.select, borderColor: requireFields && !readOnly && !data.density ? '#dc3545' : '#d0d7de' }} value={data.density || ''} onChange={(e) => set('density', e.target.value)}>
             <option value="">Select Density</option>
             {DENSITY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
@@ -335,7 +335,11 @@ const RISK_CLASSES = [
   { value: 'High Risk', label: 'High Risk', color: '#fb7185' },
 ];
 
-const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaRisk, readOnly = false }) => {
+const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaRisk, readOnly = false, hospitalName = '' }) => {
+  const resolvedHospital = hospitalName || localStorage.getItem('hospitalName') || '';
+  const isManipal = /manipal/i.test(resolvedHospital);
+  const requireFields = !isManipal; 
+  const blockOnMissing = requireFields;
   const [activeBreast, setActiveBreast] = useState('right');
   const [rightBreast, setRightBreast] = useState({ ...EMPTY_BREAST });
   const [leftBreast, setLeftBreast] = useState({ ...EMPTY_BREAST });
@@ -400,7 +404,7 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
     if (!leftBreast.birads) missing.push('Left Breast BIRADS');
     if (!leftBreast.density) missing.push('Left Breast Density');
 
-    if (missing.length > 0) {
+    if (blockOnMissing && missing.length > 0) {
       setToast({ text: `Please fill required fields: ${missing.join(', ')}` });
       return;
     }
@@ -412,7 +416,7 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
     if (!isUploaded('mammo_mlo_right')) missingViews.push('MLO Right');
     const missingReport = !isUploaded('mammo_reading');
 
-    if (missingViews.length > 0 || missingReport) {
+    if (blockOnMissing && (missingViews.length > 0 || missingReport)) {
       const parts = [];
       if (missingViews.length > 0) parts.push(`Mammography Views (${missingViews.join(', ')})`);
       if (missingReport) parts.push('Mammography Report');
@@ -476,7 +480,7 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
   if (!isUploaded('mammo_mlo_left')) liveMissingViews.push('MLO Left');
   if (!isUploaded('mammo_mlo_right')) liveMissingViews.push('MLO Right');
   const liveMissingReport = !isUploaded('mammo_reading');
-  const showMammoAlert = !readOnly && (liveMissingViews.length > 0 || liveMissingReport);
+  const showMammoAlert = requireFields && !readOnly && (liveMissingViews.length > 0 || liveMissingReport);
 
   return (
     <div style={styles.form}>
@@ -560,7 +564,7 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
         {/* Mammography Upload — Left on left, Right on right */}
         <div style={styles.card}>
           <div style={styles.cardHeader}>
-            <span style={styles.cardHeaderIcon}>&#128248;</span> Mammography Views {!readOnly && <span style={{ color: '#ffd6d6', fontSize: 14 }}>*</span>}
+            <span style={styles.cardHeaderIcon}>&#128248;</span> Mammography Views {requireFields && !readOnly && <span style={{ color: '#ffd6d6', fontSize: 14 }}>*</span>}
             {isUploaded('mammo_cc_right') &&
               isUploaded('mammo_cc_left') &&
               isUploaded('mammo_mlo_right') &&
@@ -575,10 +579,10 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
               <div>
                 <div style={{ textAlign: 'center', fontWeight: 600, color: '#14868C', marginBottom: 10, fontSize: 14 }}>Left Breast</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={uploadSlotStyle(!readOnly && !isUploaded('mammo_cc_left'))}>
+                  <div style={uploadSlotStyle(requireFields && !readOnly && !isUploaded('mammo_cc_left'))}>
                     <ResumableUpload label="CC Left" hint=".dcm / .DCM (up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_cc_left" sessionId={sessionId} existing={getAttachmentByType('mammo_cc_left')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
                   </div>
-                  <div style={uploadSlotStyle(!readOnly && !isUploaded('mammo_mlo_left'))}>
+                  <div style={uploadSlotStyle(requireFields && !readOnly && !isUploaded('mammo_mlo_left'))}>
                     <ResumableUpload label="MLO Left" hint=".dcm / .DCM (up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_mlo_left" sessionId={sessionId} existing={getAttachmentByType('mammo_mlo_left')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
                   </div>
                 </div>
@@ -586,10 +590,10 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
               <div>
                 <div style={{ textAlign: 'center', fontWeight: 600, color: '#14868C', marginBottom: 10, fontSize: 14 }}>Right Breast</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={uploadSlotStyle(!readOnly && !isUploaded('mammo_cc_right'))}>
+                  <div style={uploadSlotStyle(requireFields && !readOnly && !isUploaded('mammo_cc_right'))}>
                     <ResumableUpload label="CC Right" hint=".dcm / .DCM (up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_cc_right" sessionId={sessionId} existing={getAttachmentByType('mammo_cc_right')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
                   </div>
-                  <div style={uploadSlotStyle(!readOnly && !isUploaded('mammo_mlo_right'))}>
+                  <div style={uploadSlotStyle(requireFields && !readOnly && !isUploaded('mammo_mlo_right'))}>
                     <ResumableUpload label="MLO Right" hint=".dcm / .DCM (up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_mlo_right" sessionId={sessionId} existing={getAttachmentByType('mammo_mlo_right')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
                   </div>
                 </div>
@@ -629,15 +633,15 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
           </div>
           <div style={responsiveGrid(320, 0)}>
             <div style={{ ...styles.cardBody, borderRight: '2px solid #e8f4f5', borderBottom: '2px solid #e8f4f5' }}>
-              <BreastPanel side="left" data={leftBreast} onChange={setLeftBreast} readOnly={readOnly} />
+              <BreastPanel side="left" data={leftBreast} onChange={setLeftBreast} readOnly={readOnly} requireFields={requireFields} />
             </div>
             <div style={{ ...styles.cardBody, borderBottom: '2px solid #e8f4f5' }}>
-              <BreastPanel side="right" data={rightBreast} onChange={setRightBreast} readOnly={readOnly} />
+              <BreastPanel side="right" data={rightBreast} onChange={setRightBreast} readOnly={readOnly} requireFields={requireFields} />
             </div>
           </div>
           <div style={{ ...styles.cardBody, borderTop: '2px solid #e8f4f5' }}>
-            <label style={styles.label}>Mammography Report {!readOnly && <span style={{ color: '#dc3545' }}>*</span>}</label>
-            <div style={uploadSlotStyle(!readOnly && !isUploaded('mammo_reading'))}>
+            <label style={styles.label}>Mammography Report {requireFields && !readOnly && <span style={{ color: '#dc3545' }}>*</span>}</label>
+            <div style={uploadSlotStyle(requireFields && !readOnly && !isUploaded('mammo_reading'))}>
               <ResumableUpload label="Upload Mammography Report" hint=".pdf (up to 25MB)" accept=".pdf,image/*" fileType="mammo_reading" sessionId={sessionId} existing={getAttachmentByType('mammo_reading')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} />
             </div>
           </div>

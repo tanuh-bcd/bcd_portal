@@ -655,6 +655,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
               {isSuperViewer && !(canEditTestHospital && selectedSession.hospital_name === 'Test') ? (
                 selectedSession.assessment ? (
                   <DoctorAssessmentForm
+                    hospitalName={selectedSession.hospital_name}
                     sessionId={selectedSession.id}
                     initialData={selectedSession.assessment}
                     readOnly={true}
@@ -683,6 +684,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
                 )
               ) : (
                 <DoctorAssessmentForm
+                    hospitalName={selectedSession.hospital_name}
                   sessionId={selectedSession.id}
                   initialData={selectedSession.assessment}
                   snehithaRisk={(() => {
