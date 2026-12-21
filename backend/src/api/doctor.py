@@ -2,10 +2,10 @@ import json
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import text
+from sqlalchemy import text, bindparam
 from ..db.session import get_db, get_questionnaire_db, get_pilot_deployment_db
 from ..models.models import DoctorAssessment, Attachment, Hospital
-from ..schemas.schemas import PatientSessionListItem, PatientSessionDetail
+from ..schemas.schemas import PatientSessionListItem, PatientSessionDetail, DataQCDetail
 from ..core.pilot_study import is_pilot_study_hospital
 from ..mammogram_service import get_pilot_deployment_submission_counts
 from .auth import get_current_user
@@ -51,6 +51,31 @@ def _excluded_hospitals(current_user):
     if current_user.get("email", "").lower() in TEST_HOSPITAL_VIEWERS:
         return ('Tanuh Foundation', 'Pilot Study -Test')
     return ('Test', 'Tanuh Foundation', 'Pilot Study -Test')
+
+
+QC_VIEWER_HOSPITALS = ('Test', 'Tanuh Foundation')
+
+
+def _can_view_data_qc(app_db, current_user) -> bool:
+    """Data QC is visible only to logins of the Test / Tanuh Foundation hospitals."""
+    hospital_id = current_user.get("hospital_id")
+    if not hospital_id:
+        return False
+    return _get_hospital_name(app_db, hospital_id) in QC_VIEWER_HOSPITALS
+
+
+def _get_data_qc_summaries(q_db, session_ids) -> dict:
+    if not session_ids:
+        return {}
+    try:
+        rows = q_db.execute(
+            text("SELECT session_id, qc_score, qc_status FROM session_qc_table WHERE session_id IN :ids")
+            .bindparams(bindparam("ids", expanding=True)),
+            {"ids": list(session_ids)},
+        ).fetchall()
+    except Exception:
+        return {}
+    return {r[0]: {"data_qc_score": r[1], "data_qc_status": r[2]} for r in rows}
 
 
 def _get_attachment_flags(assessment):
@@ -351,6 +376,11 @@ def get_patient_sessions(
 
     result.extend(_get_pilot_deployment_sessions(pilot_db, pilot_institute_names))
 
+    if _can_view_data_qc(app_db, current_user):
+        qc = _get_data_qc_summaries(q_db, [r["id"] for r in result])
+        for r in result:
+            r.update(qc.get(r["id"], {}))
+
     if sort and "assessment" in sort:
         for part in sort.split(","):
             part = part.strip()
@@ -365,6 +395,32 @@ def get_patient_sessions(
                 break
 
     return result
+
+
+@router.get("/sessions/{session_id}/qc", response_model=DataQCDetail)
+def get_session_data_qc(
+    session_id: str,
+    q_db: Session = Depends(get_questionnaire_db),
+    app_db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    if not _can_view_data_qc(app_db, current_user):
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    row = q_db.execute(text(
+        "SELECT qc_score, qc_status, passed_checks, total_checks, checks_json "
+        "FROM session_qc_table WHERE session_id = :sid"
+    ), {"sid": session_id}).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="No Data QC result for this session")
+
+    return {
+        "score": row[0],
+        "status": row[1],
+        "passed_checks": row[2],
+        "total_checks": row[3],
+        "checks": json.loads(row[4]),
+    }
 
 
 @router.get("/sessions/{session_id}", response_model=PatientSessionDetail)

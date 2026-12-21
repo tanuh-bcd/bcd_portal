@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from ..db.session import get_questionnaire_db, get_db
 from ..core.config import settings
-from ..models.models import ModelWeightsVersionControl, ModelWeights, RiskThresholdsVersionControl, RiskThresholds, Question, QuestionnaireVersion
+from ..models.models import ModelWeightsVersionControl, ModelWeights, RiskThresholdsVersionControl, RiskThresholds, Question, QuestionnaireVersion, Hospital
+from ..core import data_qc
+from ..services import data_qc_alerts
 from google.cloud import storage
 from pydantic import BaseModel
 from typing import Any, Dict, Optional
@@ -236,6 +238,60 @@ async def upload_public_consent(
     return {"success": True, "consent_url": gcs_url}
 
 
+def _record_data_qc(db, app_db, session_id, version, answers, question_rows, question_text):
+    """Score the submission and store the result. Must never fail the submission."""
+    if version not in data_qc.QC_VERSIONS:
+        return
+    try:
+        answers = data_qc.normalize_live_answers(version, answers)
+        keys = data_qc.PROFILES[version]
+        start_time = db.execute(
+            text("SELECT session_start_time FROM session_table WHERE session_id = :sid"),
+            {"sid": session_id},
+        ).scalar()
+        if isinstance(start_time, str):
+            start_time = datetime.datetime.fromisoformat(start_time)
+
+        subject_id = str(answers.get(keys["subject"]) or "").strip()
+        institute = str(answers.get(keys["institute"]) or "").strip()
+        duplicate = False
+        if version == 2 and subject_id and institute:
+            duplicate = bool(db.execute(text(
+                "SELECT COUNT(*) FROM session_data_table a "
+                "JOIN session_data_table b ON a.session_id = b.session_id "
+                "AND b.question_key = :ikey AND b.answer = :inst "
+                "WHERE a.question_key = :skey AND a.answer = :sid AND a.session_id <> :cur"
+            ), {"ikey": keys["institute"], "inst": institute, "skey": keys["subject"],
+                "sid": subject_id, "cur": session_id}).scalar())
+
+        result = data_qc.evaluate_session(
+            answers=answers,
+            defs=data_qc.question_defs_from_rows(question_rows),
+            start_time=start_time,
+            end_time=datetime.datetime.utcnow(),
+            registered_hospitals={h[0] for h in app_db.query(Hospital.name).all()},
+            duplicate_subject_id=duplicate,
+            question_text=question_text,
+            version=version,
+        )
+        db.execute(text(
+            "INSERT INTO session_qc_table "
+            "(session_id, questionnaire_version, qc_score, qc_status, passed_checks, total_checks, checks_json, created_at) "
+            "VALUES (:sid, :v, :score, :status, :passed, :total, :checks, :ts)"
+        ), {"sid": session_id, "v": version, "score": result.score, "status": result.status,
+            "passed": result.passed_checks, "total": result.total_checks,
+            "checks": json.dumps(data_qc.checks_payload(result)), "ts": datetime.datetime.utcnow()})
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        print(f"Data QC failed for session {session_id}: {e}")
+        return
+
+    # Low-score alert to the hospital contact. No-op unless DATA_QC_ALERT_ENABLED=true;
+    # never raises. Only this live path (and the explicit CLI) may send; the backfill never does.
+    data_qc_alerts.send_alert_for_session(db, app_db, session_id)
+
+
 class SubmitPayload(BaseModel):
     sessionId: str
     formDataEn: Dict[str, Any]
@@ -303,6 +359,9 @@ def submit_questionnaire(
              "cat": risk_cat, "sid": session_id},
         )
         db.commit()
+
+        _record_data_qc(db, app_db, session_id, questionnaire_version, form_data_en,
+                        question_rows, question_text_by_key)
 
         return {
             "success": True,
