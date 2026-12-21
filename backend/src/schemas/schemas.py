@@ -172,9 +172,24 @@ class PatientSessionListItem(BaseModel):
     has_annotations: bool = False
     has_additional_docs: bool = False
     data_source: Optional[str] = None
+    data_qc_score: Optional[int] = None
+    data_qc_status: Optional[str] = None
 
     class Config:
         from_attributes = True
+
+class DataQCCheck(BaseModel):
+    key: str
+    label: str
+    result: str
+    reasons: list[str] = []
+
+class DataQCDetail(BaseModel):
+    score: int
+    status: str
+    passed_checks: int
+    total_checks: int
+    checks: list[DataQCCheck]
 
 class PatientSessionDetail(PatientSessionListItem):
     responses: list[PatientResponse] = []

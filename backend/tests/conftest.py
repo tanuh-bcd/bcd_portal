@@ -1,6 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from backend.src.main import app
@@ -18,6 +18,14 @@ engine = create_engine(
 )
 q_engine = create_engine(SQLALCHEMY_TEST_Q_URL, connect_args={"check_same_thread": False})
 retro_engine = create_engine(SQLALCHEMY_TEST_RETRO_URL, connect_args={"check_same_thread": False})
+
+
+
+@event.listens_for(engine, "connect")
+def _attach_ai_features(dbapi_conn, _record):
+    # Models live in the MySQL "ai_features" schema; emulate it in SQLite.
+    dbapi_conn.execute("ATTACH DATABASE ':memory:' AS ai_features")
+
 
 TestSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 TestQSession = sessionmaker(autocommit=False, autoflush=False, bind=q_engine)
@@ -75,6 +83,8 @@ def setup_databases():
         conn.execute(text("ALTER TABLE session_data_table ADD COLUMN question_key TEXT"))
     if "questionnaire_version" not in data_columns:
         conn.execute(text("ALTER TABLE session_data_table ADD COLUMN questionnaire_version INTEGER NOT NULL DEFAULT 1"))
+    conn.execute(text("CREATE TABLE IF NOT EXISTS session_qc_table (session_id TEXT PRIMARY KEY, questionnaire_version INTEGER NOT NULL, qc_score INTEGER NOT NULL, qc_status TEXT NOT NULL, passed_checks INTEGER NOT NULL, total_checks INTEGER NOT NULL, checks_json TEXT NOT NULL, created_at TEXT)"))
+    conn.execute(text("CREATE TABLE IF NOT EXISTS session_qc_alert_log (session_id TEXT PRIMARY KEY, status TEXT NOT NULL, recipient_email TEXT, qc_score INTEGER NOT NULL, detail TEXT, created_at TEXT)"))
     conn.commit()
     conn.close()
 

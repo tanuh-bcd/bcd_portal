@@ -23,6 +23,36 @@ const DoctorPage = ({ isEmbedded = false }) => {
   const userEmail = (localStorage.getItem('userEmail') || '').toLowerCase();
   const canEditTestHospital = userEmail === 'manisha.verma@tanuh.ai';
 
+  // Data QC column + details modal: only for Test / Tanuh Foundation logins.
+  const QC_HOSPITALS = ['Test', 'Tanuh Foundation'];
+  const showQcColumn = QC_HOSPITALS.includes(localStorage.getItem('hospitalName') || '');
+  const [qcModal, setQcModal] = useState({ open: false, session: null, loading: false, error: null, data: null });
+
+  const qcColor = (session) => {
+    if (session.data_qc_status === 'Passed') return '#15803d';
+    const s = session.data_qc_score;
+    return s >= 70 ? '#b45309' : '#b91c1c';
+  };
+
+  const openQcDetails = async (session) => {
+    setQcModal({ open: true, session, loading: true, error: null, data: null });
+    try {
+      const token = localStorage.getItem('token');
+      const apiUrl = process.env.REACT_APP_API_URL || '';
+      const response = await fetch(`${apiUrl}/api/v1/doctor/sessions/${encodeURIComponent(session.id)}/qc`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail || `Server error: ${response.status}`);
+      }
+      const data = await response.json();
+      setQcModal(prev => ({ ...prev, loading: false, data }));
+    } catch (err) {
+      setQcModal(prev => ({ ...prev, loading: false, error: err.message || 'Failed to load QC details' }));
+    }
+  };
+
   const toggleInstitution = (name) => {
     setExpandedInstitutions(prev => {
       const nowExpanded = !prev[name];
@@ -272,6 +302,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
             <th style={thCenterStyle}>Biopsy</th>
             <th style={thCenterStyle}>Annotations</th>
             <th style={thCenterStyle}>Additional Docs</th>
+            {showQcColumn && <th style={thCenterStyle}>Data QC</th>}
             <th style={thCenterStyle}>Actions</th>
           </tr>
         </thead>
@@ -349,6 +380,19 @@ const DoctorPage = ({ isEmbedded = false }) => {
               <td style={statusCellStyle(session.has_additional_docs)}>
                 {session.has_additional_docs ? 'Yes' : 'No'}
               </td>
+              {showQcColumn && (
+                <td style={{ ...tdStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>
+                  {session.data_qc_score === null || session.data_qc_score === undefined ? '-' : (
+                    <>
+                      <span style={{ fontWeight: 700, color: qcColor(session) }}>
+                        {session.data_qc_status === 'Passed' ? 'Passed' : `${session.data_qc_score}%`}
+                      </span>
+                      {', '}
+                      <button onClick={() => openQcDetails(session)} style={qcLinkStyle}>View details</button>
+                    </>
+                  )}
+                </td>
+              )}
               <td style={{ ...tdStyle, textAlign: 'center' }}>
                 <button
                   onClick={() => fetchSessionDetail(session.id)}
@@ -531,6 +575,52 @@ const DoctorPage = ({ isEmbedded = false }) => {
         return null;
       })()}
 
+      {qcModal.open && (
+        <div style={modalOverlayStyle} onClick={() => setQcModal(prev => ({ ...prev, open: false }))}>
+          <div style={modalContentStyle} onClick={(e) => e.stopPropagation()}>
+            <div style={modalHeaderStyle}>
+              <h3>
+                Data QC details · Subject {qcModal.session?.patient_id || qcModal.session?.id}
+                {qcModal.data && ` · ${qcModal.data.score}% (${qcModal.data.passed_checks} of ${qcModal.data.total_checks} checks passed)`}
+              </h3>
+              <button style={closeButtonStyle} onClick={() => setQcModal(prev => ({ ...prev, open: false }))}>&times;</button>
+            </div>
+            <div style={modalBodyStyle}>
+              {qcModal.loading && <p>Loading...</p>}
+              {qcModal.error && <p style={{ color: 'red' }}>{qcModal.error}</p>}
+              {qcModal.data && (
+                <table style={qaTableStyle}>
+                  <thead>
+                    <tr>
+                      <th style={qaThStyle}>Check</th>
+                      <th style={qaThStyle}>Result</th>
+                      <th style={qaThStyle}>Why</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...(qcModal.data.checks || [])]
+                      .sort((a, b) => (a.result === 'failed' ? 0 : 1) - (b.result === 'failed' ? 0 : 1))
+                      .map((c) => (
+                        <tr key={c.key}>
+                          <td style={qaTdStyle}>{c.label}</td>
+                          <td style={{ ...qaTdStyle, fontWeight: 600, whiteSpace: 'nowrap', color: c.result === 'passed' ? '#15803d' : c.result === 'failed' ? '#b91c1c' : '#6b7280' }}>
+                            {c.result === 'passed' ? '✔ Passed' : c.result === 'failed' ? '✖ Failed' : '– Not applicable'}
+                          </td>
+                          <td style={qaTdStyle}>
+                            {c.reasons && c.reasons.length > 0
+                              ? c.reasons.map((r, i) => <div key={i}>{r}</div>)
+                              : ''}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {isModalOpen && selectedSession && (
         <div style={modalOverlayStyle} onClick={() => setIsModalOpen(false)}>
           <div style={modalContentStyle} onClick={(e) => e.stopPropagation()}>
@@ -565,6 +655,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
               {isSuperViewer && !(canEditTestHospital && selectedSession.hospital_name === 'Test') ? (
                 selectedSession.assessment ? (
                   <DoctorAssessmentForm
+                    hospitalName={selectedSession.hospital_name}
                     sessionId={selectedSession.id}
                     initialData={selectedSession.assessment}
                     readOnly={true}
@@ -593,6 +684,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
                 )
               ) : (
                 <DoctorAssessmentForm
+                    hospitalName={selectedSession.hospital_name}
                   sessionId={selectedSession.id}
                   initialData={selectedSession.assessment}
                   snehithaRisk={(() => {
@@ -739,6 +831,16 @@ const linkButtonStyle = {
   cursor: 'pointer',
   padding: '0',
   fontSize: '14px'
+};
+
+const qcLinkStyle = {
+  background: 'none',
+  border: 'none',
+  padding: 0,
+  color: '#0d6efd',
+  textDecoration: 'underline',
+  cursor: 'pointer',
+  fontSize: 'inherit',
 };
 
 const modalOverlayStyle = {

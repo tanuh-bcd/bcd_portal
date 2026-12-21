@@ -100,6 +100,30 @@ class Settings:
         _cfg("REMINDER_TEMPLATE_TEST_ENABLED", "false").lower() == "true"
     )
 
+    # Data QC low-score alert email to the hospital contact. OFF by default: nothing is
+    # sent until DATA_QC_ALERT_ENABLED=true. When DATA_QC_ALERT_TEST_RECIPIENT is set,
+    # every alert goes to that address instead of the hospital contact (for testing).
+    DATA_QC_ALERT_ENABLED: bool = _cfg("DATA_QC_ALERT_ENABLED", "false").lower() == "true"
+    # Only submissions started on/after this date (YYYY-MM-DD, UTC) can ever be alerted;
+    # older sessions are never emailed, even by the CLI (use --force to override).
+    DATA_QC_ALERT_START_DATE: str = _cfg("DATA_QC_ALERT_START_DATE", "2026-12-21")
+    DATA_QC_ALERT_THRESHOLD: int = int(_cfg("DATA_QC_ALERT_THRESHOLD", "50"))
+    DATA_QC_ALERT_TEST_RECIPIENT: str = _cfg("DATA_QC_ALERT_TEST_RECIPIENT", "")
+    DATA_QC_ALERT_FROM_EMAIL: str = _cfg(
+        "DATA_QC_ALERT_FROM_EMAIL",
+        "PinkShieldAI <breastcancerscreening@tanuh.ai>",
+    )
+    DATA_QC_ALERT_CC_EMAILS: str = _cfg("DATA_QC_ALERT_CC_EMAILS", "")
+    DATA_QC_ALERT_REPLY_TO: str = _cfg("DATA_QC_ALERT_REPLY_TO", "")
+    DATA_QC_ALERT_EXCLUDED_HOSPITALS: str = _cfg(
+        "DATA_QC_ALERT_EXCLUDED_HOSPITALS",
+        "Test,Tanuh Foundation,Pilot Study -Test",
+    )
+    DATA_QC_ALERT_EXCLUDED_RECIPIENT_DOMAINS: str = _cfg(
+        "DATA_QC_ALERT_EXCLUDED_RECIPIENT_DOMAINS",
+        "tanuh.ai",
+    )
+
     CRON_OIDC_AUDIENCE: str = _cfg("CRON_OIDC_AUDIENCE")
     CRON_SERVICE_ACCOUNT_EMAIL: str = _cfg("CRON_SERVICE_ACCOUNT_EMAIL")
     CRON_SHARED_SECRET: str = _cfg("CRON_SHARED_SECRET")
