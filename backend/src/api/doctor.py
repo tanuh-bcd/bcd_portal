@@ -155,6 +155,55 @@ def _get_pilot_deployment_sessions(pilot_db: Session, institute_names: list) -> 
     return result
 
 
+def _get_pilot_deployment_session_detail(pilot_db: Session, session_id: str):
+    """Full detail (patient details + questionnaire answers + result) for a
+    pilot_deployment session, or None if it isn't one."""
+    try:
+        pd_row = pilot_db.execute(text("""
+            SELECT pd.session_id, pd.institute, pd.subject_id, pd.created_at,
+                   pd.age, pd.height_cm, pd.weight_kg, pd.tobacco_use, pd.alcohol_use,
+                   pr.risk_class, pr.risk_score
+            FROM patient_details pd
+            LEFT JOIN pilot_result pr ON pr.session_id = pd.session_id
+            WHERE pd.session_id = :sid
+        """), {"sid": session_id}).fetchone()
+        if not pd_row:
+            return None
+        q_rows = pilot_db.execute(text("""
+            SELECT id, question_text, answer, created_at FROM pilot_questionnaire
+            WHERE session_id = :sid ORDER BY question_number ASC, id ASC
+        """), {"sid": session_id}).fetchall()
+    except Exception:
+        return None
+
+    (sid, institute, subject_id, created_at, age, height, weight,
+     tobacco, alcohol, risk_class, risk_score) = pd_row
+    responses = []
+    n = 0
+    for label, val in (("Age", age), ("Height (cm)", height), ("Weight (kg)", weight),
+                       ("Tobacco use", tobacco), ("Alcohol use", alcohol)):
+        n += 1
+        responses.append({"id": n, "question": label,
+                          "answer": "" if val is None else str(val), "created_at": created_at})
+    for r in q_rows:
+        n += 1
+        responses.append({"id": n, "question": r[1] or "", "answer": r[2] or "",
+                          "created_at": r[3] or created_at})
+
+    return {
+        "id": sid,
+        "patient_id": subject_id or "",
+        "hospital_name": institute,
+        "consent_scanned_url": None,
+        "consent_timestamp": created_at,
+        "snehita_risk": str(risk_score) if risk_score is not None else None,
+        "risk_category": _PILOT_RISK_CATEGORY_LABELS.get(risk_class, risk_class or ""),
+        "responses": responses,
+        "assessment": None,
+        **_get_attachment_flags(None),
+    }
+
+
 @router.get("/hospital-summary")
 def get_hospital_summary(
     q_db: Session = Depends(get_questionnaire_db),
@@ -170,6 +219,8 @@ def get_hospital_summary(
     hospitals = app_db.query(Hospital).filter(
         ~Hospital.name.in_(_excluded_hospitals(current_user))
     ).order_by(Hospital.name).all()
+    # Pilot study hospitals are hidden from the portal for now.
+    hospitals = [h for h in hospitals if not is_pilot_study_hospital(h.name)]
     if not hospitals:
         return []
 
@@ -211,10 +262,9 @@ def get_hospital_summary(
             if hname:
                 assessment_counts[hname] = assessment_counts.get(hname, 0) + 1
 
-    # The pilot_deployment app has no separate clinical-assessment phase --
-    # a completed submission there IS its "assessment". Fold its counts into
-    # both subject_count and assessment_count for pilot-study hospitals so
-    # they don't show a misleading "subjects submitted, 0 assessments" badge.
+    # The pilot_deployment app has no clinical-assessment phase. Its completed
+    # submissions count as subjects only; assessment_count reflects only
+    # assessments actually submitted (DoctorAssessment rows).
     pilot_submission_counts = get_pilot_deployment_submission_counts(pilot_db)
 
     result = []
@@ -225,7 +275,7 @@ def get_hospital_summary(
             "short_name": h.short_name,
             "state": h.state,
             "subject_count": subject_counts.get(h.name, 0) + pilot_count,
-            "assessment_count": assessment_counts.get(h.name, 0) + pilot_count,
+            "assessment_count": assessment_counts.get(h.name, 0),
         })
 
     return result
@@ -278,13 +328,14 @@ def get_patient_sessions(
 
     if is_super_viewer:
         if hospital_name:
-            valid_names = [hospital_name]
+            valid_names = [] if is_pilot_study_hospital(hospital_name) else [hospital_name]
         else:
             valid_names = [
                 h.name for h in
                 app_db.query(Hospital.name).filter(
                     ~Hospital.name.in_(_excluded_hospitals(current_user))
                 ).all()
+                if not is_pilot_study_hospital(h.name)  # pilot hospitals hidden
             ]
         if not valid_names:
             return []
@@ -374,7 +425,8 @@ def get_patient_sessions(
             **flags,
         })
 
-    result.extend(_get_pilot_deployment_sessions(pilot_db, pilot_institute_names))
+    # Pilot study sessions are hidden from the portal for now.
+    # result.extend(_get_pilot_deployment_sessions(pilot_db, pilot_institute_names))
 
     if _can_view_data_qc(app_db, current_user):
         qc = _get_data_qc_summaries(q_db, [r["id"] for r in result])
@@ -428,6 +480,7 @@ def get_patient_session_detail(
     session_id: str,
     q_db: Session = Depends(get_questionnaire_db),
     app_db: Session = Depends(get_db),
+    pilot_db: Session = Depends(get_pilot_deployment_db),
     current_user: dict = Depends(get_current_user)
 ):
     hospital_id = current_user.get("hospital_id")
@@ -453,6 +506,14 @@ def get_patient_session_detail(
     ), {"sid": session_id, "inst_questions": INSTITUTE_QUESTIONS}).fetchone()
 
     if not session_row:
+        pilot_detail = _get_pilot_deployment_session_detail(pilot_db, session_id)
+        if pilot_detail:
+            is_super_viewer = current_user.get("is_super_viewer", False) or \
+                current_user.get("email", "").lower().endswith("@tanuh.ai")
+            if not is_super_viewer and \
+                    pilot_detail["hospital_name"] != _get_hospital_name(app_db, hospital_id):
+                raise HTTPException(status_code=403, detail="Not authorized")
+            return pilot_detail
         raise HTTPException(status_code=404, detail="Session not found")
 
     response_rows = q_db.execute(text(
