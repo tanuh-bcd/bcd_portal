@@ -1,9 +1,67 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './Demo.css';
+import './Consent.css';
+import './LanguageSwitcher.css';
 import { useTranslation } from 'react-i18next';
-import { CheckCircle, Info } from 'lucide-react';
+import { Camera, CheckCircle, ChevronDown, Globe, Info, Upload } from 'lucide-react';
 import RiskTable from './RiskTable';
+import demoTourContent from './demoTourContent.json';
 
+const API_URL = process.env.REACT_APP_API_URL || '';
+
+const buildDemoForm = (rows) => {
+  const questions = {};
+  const nodes = new Map();
+  rows.forEach(row => {
+    questions[row.question_key] = {
+      question: row.question_text,
+      answers: (row.options || []).map(option => option.option_label),
+    };
+    nodes.set(row.id, {
+      key: row.question_key,
+      type: row.input_type || (row.response_type === 'numbers_only' ? 'number' : 'text'),
+      min: row.min_value,
+      max: row.max_value,
+      parentId: row.parent_question_id,
+      triggerAnswer: row.trigger_answer,
+      section: row.section || 'Questionnaire',
+      subQuestions: [],
+    });
+  });
+  const sections = new Map();
+  rows.forEach(row => {
+    const node = nodes.get(row.id);
+    if (node.parentId && nodes.has(node.parentId)) {
+      const parent = nodes.get(node.parentId);
+      if (node.triggerAnswer) node.condition = { key: parent.key, value: node.triggerAnswer };
+      parent.subQuestions.push(node);
+    } else {
+      if (!sections.has(node.section)) sections.set(node.section, []);
+      sections.get(node.section).push(node);
+    }
+  });
+  return { formStructure: Array.from(sections, ([title, sectionQuestions]) => ({ title, questions: sectionQuestions })), questions };
+};
+
+const sampleAnswer = (node, questions) => {
+  const selected = demoTourContent.answers[node.key];
+  const answers = questions[node.key]?.answers || [];
+  if (node.type === 'group') return '';
+  if (selected !== undefined) {
+    const option = answers.find(answer => answer === selected || answer.startsWith(selected));
+    return option || selected;
+  }
+  if (answers.length) {
+    const usable = answers.filter(answer => !/prefer not|don't know/i.test(answer));
+    const choices = usable.length ? usable : answers;
+    const index = [...node.key].reduce((sum, char) => sum + char.charCodeAt(0), 0) % choices.length;
+    return choices[index];
+  }
+  if (node.type === 'number' || node.type === 'number_or_unknown') {
+    return String(node.min == null ? 1 : Math.max(Number(node.min), 1));
+  }
+  return 'Sample response';
+};
 const Demo = () => {
   const { t, ready } = useTranslation(['consent', 'questionnaire', 'thankyou', 'demo']);
   const { t: tThankYou } = useTranslation('thankyou');
@@ -17,6 +75,9 @@ const Demo = () => {
   const [isAutoPlaying, setIsAutoPlaying] = useState(true);
   const [simulationKey, setSimulationKey] = useState(0);
   const [demoContent, setDemoContent] = useState(null);
+  const [demoForm, setDemoForm] = useState(null);
+  const [demoError, setDemoError] = useState('');
+  const [databaseConsent, setDatabaseConsent] = useState(null);
   const scrollRef = useRef(null);
 
   useEffect(() => {
@@ -27,9 +88,43 @@ const Demo = () => {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    fetch(`${API_URL}/api/v1/patient/questions?lang=en&version=2`)
+      .then(response => {
+        if (!response.ok) throw new Error(`Questionnaire request failed (${response.status})`);
+        return response.json();
+      })
+      .catch(() => fetch('/demo_questionnaire_v2.json').then(response => {
+        if (!response.ok) throw new Error('Version 2 preview data is unavailable');
+        return response.json();
+      }))
+      .then(rows => {
+        if (!Array.isArray(rows) || !rows.some(row => row.question_key?.startsWith('V2_'))) {
+          throw new Error('Version 2 questionnaire is unavailable');
+        }
+        if (!cancelled) setDemoForm(buildDemoForm(rows));
+      })
+      .catch(error => { if (!cancelled) setDemoError(error.message); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API_URL}/api/participant-information?lang=en&version=2`)
+      .then(response => {
+        if (!response.ok) throw new Error('Participant information unavailable');
+        return response.json();
+      })
+      .catch(() => fetch('/demo_consent_v2.json').then(response => response.json()))
+      .then(content => { if (!cancelled) setDatabaseConsent(content); })
+      .catch(error => { if (!cancelled) setDemoError(error.message); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
     if (demoPhase === 'simulating' && focusedQuestion) {
       const el = document.querySelector('.demo-question.focused');
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [focusedQuestion, demoPhase]);
 
@@ -47,24 +142,23 @@ const Demo = () => {
     return null;
   };
 
-  const goldenPath = demoContent?.golden_path || {};
   const highlights = demoContent?.walkthrough || {};
   const mockRiskResult = 82;
   const score = ready ? (mockRiskResult / 100).toFixed(2) : '0';
   const userRiskLevel = ready ? getRiskLevel(score, tThankYou) : null;
-
   const thankYouData = ready ? t('thankyou:interpretation.data', { returnObjects: true }) : [];
   const highlightedRow = Array.isArray(thankYouData) ? thankYouData.find(row => row.level === userRiskLevel) : null;
 
-  const formStructure = ready ? t('questionnaire:formStructure', { returnObjects: true }) : [];
-  const questionsDict = ready ? t('questionnaire:questions', { returnObjects: true }) : {};
-  const consentData = ready ? {
+  const formStructure = demoForm?.formStructure || [];
+  const questionsDict = demoForm?.questions || {};
+  const consentData = databaseConsent || (ready ? {
     title: t('consent:title'),
     header: t('consent:header', { returnObjects: true }),
+    headernames: t('consent:headernames', { returnObjects: true }),
     sections: t('consent:sections', { returnObjects: true }),
     checkboxLabel: t('consent:checkboxLabel'),
     buttonText: t('consent:buttonText')
-  } : {};
+  } : {});
 
   const totalSteps = (Array.isArray(formStructure) ? formStructure.length : 0) + 2;
 
@@ -84,7 +178,7 @@ const Demo = () => {
   };
 
   useEffect(() => {
-    if (!ready || !demoContent) return;
+    if (!ready || !demoContent || !demoForm || !databaseConsent) return;
 
     let isMounted = true;
     const checkMounted = () => isMounted;
@@ -112,7 +206,7 @@ const Demo = () => {
       if (el) {
         const distance = el.scrollHeight - el.clientHeight;
         const scrollSteps = 60;
-        const stepMs = 3000 / scrollSteps;
+        const stepMs = 8000 / scrollSteps;
         const stepAmt = distance / scrollSteps;
         for (let i = 0; i < scrollSteps; i++) {
           if (!checkMounted()) return;
@@ -134,9 +228,20 @@ const Demo = () => {
         const visible = [];
         const traverse = (questions) => {
           questions.forEach(q => {
+            const parent = q.condition
+              ? visible.find(item => item.key === q.condition.key)
+              : null;
             if (q.condition) {
-              const parentVal = goldenPath[q.condition.key];
-              if (parentVal !== q.condition.value) return;
+              const parentVal = parent ? sampleAnswer(parent, questionsDict) : undefined;
+              const triggers = q.condition.value.split('|').map(value => value.trim());
+              if (!triggers.includes(parentVal)) return;
+            }
+            if (q.type === 'repeat_select') {
+              const count = Number(sampleAnswer(
+                visible.find(item => item.subQuestions?.includes(q)) || {},
+                questionsDict
+              ));
+              if (!Number.isFinite(count) || count < 1) return;
             }
             visible.push(q);
             if (q.subQuestions) traverse(q.subQuestions);
@@ -153,18 +258,23 @@ const Demo = () => {
         if (!checkMounted()) return;
         const qNode = visibleQueue[i];
         const qKey = qNode.key;
-        const targetVal = goldenPath[qKey];
+        const targetVal = sampleAnswer(qNode, questionsDict);
 
-        const sectionIdx = Array.isArray(formStructure) ? formStructure.findIndex(s =>
-          s.questions.some(sq => sq.key === qKey || (sq.subQuestions && sq.subQuestions.some(ssq => ssq.key === qKey)))
-        ) : 0;
-        setCurrentStep(sectionIdx + 1);
+        const containsQuestion = (nodes) => nodes.some(node =>
+          node.key === qKey || containsQuestion(node.subQuestions || [])
+        );
+        const sectionIdx = formStructure.findIndex(section => containsQuestion(section.questions));
+        setCurrentStep(Math.max(0, sectionIdx) + 1);
         setFocusedQuestion(qKey);
         setActiveHighlight(highlights[qKey] || null);
 
-        await sleep(800);
-        await typeValue(qKey, targetVal, checkMounted);
-        await sleep(1000);
+        await sleep(900);
+        if (questionsDict[qKey]?.answers?.length || qNode.type === 'group') {
+          setTypedValues(prev => ({ ...prev, [qKey]: targetVal }));
+        } else {
+          await typeValue(qKey, targetVal, checkMounted);
+        }
+        await sleep(['hospital-select', 'select', 'compact_dropdown', 'repeat_select'].includes(qNode.type) ? 4500 : 1300);
       }
 
       if (!checkMounted()) return;
@@ -178,9 +288,10 @@ const Demo = () => {
     }
 
     return () => { isMounted = false; };
-  }, [ready, isAutoPlaying, simulationKey, demoContent]);
+  }, [ready, isAutoPlaying, simulationKey, demoContent, demoForm, databaseConsent]);
 
-  if (!ready || !demoContent) return <div className="demo-loading">Preparing Guided Tour...</div>;
+  if (demoError) return <div className="demo-loading" role="alert">Unable to load the Version 2 guided tour: {demoError}</div>;
+  if (!ready || !demoContent || !demoForm || !databaseConsent) return <div className="demo-loading">Preparing Version 2 Guided Tour...</div>;
 
   const renderTooltip = (key) => {
     if (focusedQuestion === key && activeHighlight) {
@@ -224,36 +335,79 @@ const Demo = () => {
 
   const renderMockInput = (qNode) => {
     const qData = questionsDict[qNode.key];
-    if (!qData) return null;
-    const value = typedValues[qNode.key];
+    if (!qData || qNode.type === 'group') return null;
+    const value = typedValues[qNode.key] || '';
+    const answers = qData.answers || [];
 
-    if (qNode.type === 'hospital-select') {
-      const demoInstitutes = ['Institute 1', 'Institute 2', 'Institute 3', 'Institute 4'];
+    if (qNode.type === 'hospital-select' || ['select', 'compact_dropdown', 'repeat_select'].includes(qNode.type)) {
+      const options = qNode.type === 'hospital-select'
+        ? ['Institute 1', 'Institution', 'Institute 2', 'Institute 3']
+        : answers;
+      const isFocused = focusedQuestion === qNode.key;
+      const displayValue = qNode.key === 'V2_Q18' ? value.split('—')[0].trim() : value;
       return (
-        <div className="mock-input-wrapper">
-          <select className={`mock-text-input ${value ? 'has-value' : ''}`} value={value || ''} readOnly>
-            <option value="" disabled>Select an option</option>
-            {demoInstitutes.map((name, idx) => <option key={idx} value={name}>{name}</option>)}
-          </select>
+        <div className="mock-input-wrapper demo-dropdown-wrapper">
+          <div className={`mock-text-input demo-select-display ${value ? 'has-value' : ''}`} aria-label={qData.question}>
+            <span>{displayValue || 'Select an option'}</span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </div>
+          {isFocused && (
+            <div className="demo-dropdown-options" role="listbox" aria-label={qData.question}>
+              {options.map((answer, index) => (
+                <div
+                  key={index}
+                  className={`demo-dropdown-option ${value === answer ? 'selected' : ''}`}
+                  role="option"
+                  aria-selected={value === answer}
+                >
+                  {answer}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       );
     }
 
-    if ((qNode.type === 'radio' || qNode.type === 'select') && qData.answers) {
+    if (qNode.type === 'number_or_unknown') {
+      return (
+        <div className="mock-input-wrapper">
+          <input type="text" className={`mock-text-input ${value ? 'has-value' : ''}`} value={value} readOnly placeholder="Filling..." />
+        </div>
+      );
+    }
+
+    if (qNode.type === 'checkbox') {
       return (
         <div className="mock-options">
-          {qData.answers.map((ans, idx) => {
-            const isSelected = value === ans;
-            if (ans === 'Yes') return <div key={idx} className={`binary-icon-box yes ${isSelected ? 'selected pulse-teal' : ''}`}><CheckCircle size={24} /><span>Yes</span></div>;
-            if (ans === 'No') return <div key={idx} className={`binary-icon-box no ${isSelected ? 'selected pulse-teal' : ''}`}><div className="close-icon-wrap">&#10005;</div><span>No</span></div>;
-            return <label key={idx} className={`mock-radio-label ${isSelected ? 'mock-selected pulse-teal' : ''}`}><input type="radio" checked={isSelected} readOnly /><span>{ans}</span></label>;
+          {answers.map((answer, index) => (
+            <label key={index} className={`mock-checkbox-label ${value === answer ? 'mock-selected pulse-teal' : ''}`}>
+              <input type="checkbox" checked={value === answer} readOnly />
+              <span>{answer}</span>
+            </label>
+          ))}
+        </div>
+      );
+    }
+
+    if (answers.length) {
+      return (
+        <div className="mock-options">
+          {answers.map((answer, index) => {
+            const selected = value === answer;
+            if (answer === 'Yes') return <div key={index} className={`binary-icon-box yes ${selected ? 'selected pulse-teal' : ''}`}><CheckCircle size={24} /><span>Yes</span></div>;
+            if (answer === 'No') return <div key={index} className={`binary-icon-box no ${selected ? 'selected pulse-teal' : ''}`}><div className="close-icon-wrap">&#10005;</div><span>No</span></div>;
+            return <label key={index} className={`mock-radio-label ${selected ? 'mock-selected pulse-teal' : ''}`}><input type="radio" checked={selected} readOnly /><span>{answer}</span></label>;
           })}
         </div>
       );
-    } else if (qNode.type === 'number' || qNode.type === 'text' || qNode.type === 'select-plus-text') {
-      return <div className="mock-input-wrapper"><input type="text" className={`mock-text-input ${value ? 'has-value' : ''}`} value={value || ''} readOnly placeholder="Filling..." /></div>;
     }
-    return null;
+
+    return (
+      <div className="mock-input-wrapper">
+        <input type="text" className={`mock-text-input ${value ? 'has-value' : ''}`} value={value} readOnly placeholder="Filling..." />
+      </div>
+    );
   };
 
   const renderQuestion = (qNode, depth = 0) => {
@@ -266,6 +420,12 @@ const Demo = () => {
       <div key={qNode.key} className={`demo-question fade-in ${isFocused ? 'focused' : ''}`} style={{ marginLeft: `${depth * 20}px` }}>
         {isFocused && renderTooltip(qNode.key)}
         <div className="demo-question-text">{questionText}</div>
+        {isFocused && (
+          <div className="demo-inline-explanation" role="note">
+            <Info size={16} aria-hidden="true" />
+            <span>{demoTourContent.guidance[qNode.key] || 'Choose the answer that best fits your experience.'}</span>
+          </div>
+        )}
         <div className="demo-question-input">{renderMockInput(qNode)}</div>
         {qNode.subQuestions && qNode.subQuestions.length > 0 && (
           <div className="demo-subquestions">{qNode.subQuestions.map(subQ => renderQuestion(subQ, depth + 1))}</div>
@@ -277,6 +437,7 @@ const Demo = () => {
   const handleRestart = () => {
     setCurrentStep(0);
     setConsentChecked(false);
+    setLangSelected('');
     setTypedValues({});
     setFocusedQuestion(null);
     setActiveHighlight(null);
@@ -301,8 +462,8 @@ const Demo = () => {
       )}
 
       <div className="demo-main-single-column">
-        <div className="demo-content-card">
-          <div className="demo-card-header">
+        <div className={`demo-content-card ${currentStep === 0 ? 'demo-content-card-consent' : ''}`}>
+          {currentStep !== 0 && <div className="demo-card-header">
             <div className="demo-header-brands">
               <img src="/tanuh.png" alt="Tanuh" className="brand-logo logo-tanuh" />
               <div className="brand-divider"></div>
@@ -310,51 +471,94 @@ const Demo = () => {
               <div className="brand-divider"></div>
               <img src="/IISc_logo.png" alt="IISc" className="brand-logo logo-iisc" />
             </div>
-          </div>
+          </div>}
 
-          <div className="demo-step-box">
+          <div className={`demo-step-box ${currentStep === 0 ? 'demo-step-box-consent' : ''}`}>
             {currentStep === 0 && (
-              <div className="demo-step-content fade-in consent-demo-view">
-                <div className="demo-step-nav-header demo-step-nav-header-consent">
-                  <h2>AI enabled Breast Cancer Risk Prediction Tool</h2>
-                  <div className="demo-mock-lang" style={{ position: 'relative' }}>
-                    <div className="lang-trigger">&#127760; {langSelected || 'Select Language...'}</div>
+              <div className="consent-container demo-consent-container" ref={scrollRef}>
+                <div className="logos-container" style={{ marginBottom: '1.5rem' }}>
+                  <img src="/tanuh.png" alt="TANUH Logo" className="logo-tanuh" />
+                  <img src="/MoE_Logo.svg" alt="MoE Logo" className="logo-moe" />
+                  <img src="/IISc_logo.png" alt="IISc Logo" className="logo-iisc" />
+                </div>
+                <div className="language-switcher-wrapper">
+                  <div className="language-switcher-container">
+                    <button type="button" className={`lang-select-button ${demoPhase === 'lang-dropdown-open' ? 'open' : ''}`} aria-label="Demo language selection">
+                      <span className="lang-button-left">
+                        <Globe size={16} className="globe-icon" />
+                        <span className="lang-button-text">Select Language <span className="current-lang-hint">- {langSelected || 'English'}</span></span>
+                      </span>
+                      <ChevronDown size={14} className="chevron-icon" />
+                    </button>
+                    {demoPhase === 'lang-dropdown-open' && (
+                      <ul className="lang-dropdown-menu" role="listbox">
+                        <li className="lang-option selected" role="option" aria-selected="true">English</li>
+                      </ul>
+                    )}
                   </div>
                 </div>
-                <div className="consent-scroll-container" ref={scrollRef}>
-                  <div className="consent-header-info">
-                    <p><strong>Sponsor/Institution:</strong> {consentData.header?.sponsor}</p>
-                    <p><strong>IEC Approval No.:</strong> {consentData.header?.iecApproval}</p>
+                <h2>{consentData.title}</h2>
+                <div className="consent-header">
+                  <p><strong>{consentData.headernames?.studyTitle || 'Study Title'} :</strong> {consentData.header?.studyTitle}</p>
+                  <p><strong>{consentData.headernames?.sponsor || 'Organiser and Funder'} :</strong> {consentData.header?.sponsor}</p>
+                  <p><strong>{consentData.headernames?.iecApproval || 'Ethics Review'} :</strong> {consentData.header?.iecApproval}</p>
+                </div>
+                {(consentData.sections || []).map((section, index) => (
+                  <div key={index} className={section.className || 'consent-section'}>
+                    <h3>{section.heading}</h3>
+                    {(section.paragraphs || []).map((paragraph, paragraphIndex) => (
+                      <p key={paragraphIndex} className={paragraph.className || undefined}>
+                        {paragraph.strong && <strong>{paragraph.strong} </strong>}{paragraph.text}
+                      </p>
+                    ))}
                   </div>
-                  {consentData.sections?.map((section, idx) => (
-                    <div key={idx} className={section.className || 'consent-section-demo'}>
-                      <h3>{section.heading}</h3>
-                      {section.paragraphs?.map((para, pIdx) => (
-                        <p key={pIdx} className={para.className || ''}>{para.strong && <strong>{para.strong} </strong>}{para.text}</p>
+                ))}
+                {consentData.informedConsent && (
+                  <section className="informed-consent">
+                    <h2>{consentData.informedConsent.title}</h2>
+                    <div className="consent-header">
+                      {Object.values(consentData.informedConsent.projectDetails || {}).map((detail, index) => (
+                        <p key={index}><strong>{detail.label} :</strong> {detail.value}</p>
                       ))}
                     </div>
-                  ))}
-                </div>
-                <div className="demo-consent-upload-mock fade-in">
-                  <strong className="demo-consent-upload-title">Consent Upload</strong>
-                  <div className="demo-upload-buttons">
-                    <div className="demo-upload-btn filled">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                      <span>Take Photo</span>
+                    {(consentData.informedConsent.sections || []).map((section, index) => (
+                      <div key={index} className="consent-section">
+                        <h3>{section.heading}</h3>
+                        {(section.paragraphs || []).map((paragraph, paragraphIndex) => (
+                          <p key={paragraphIndex}>{paragraph.text}</p>
+                        ))}
+                      </div>
+                    ))}
+                    <div className="participant-consent-block">
+                      <h3>{consentData.informedConsent.participantConsentHeading}</h3>
+                      <p>{consentData.informedConsent.declaration}</p>
+                      <div className={`consent-checkbox consent-confirmation ${demoPhase === 'checkbox-blinking' ? 'pulse-teal' : ''}`}>
+                        <input type="checkbox" checked={consentChecked} readOnly />
+                        <label>{consentData.informedConsent.ageCheckboxLabel}</label>
+                      </div>
+                      <div className={`consent-checkbox consent-confirmation ${demoPhase === 'checkbox-blinking' ? 'pulse-teal' : ''}`}>
+                        <input type="checkbox" checked={consentChecked} readOnly />
+                        <label>{consentData.informedConsent.voluntaryCheckboxLabel}</label>
+                      </div>
                     </div>
-                    <div className="demo-upload-btn outlined">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                      <span>Upload Image</span>
-                    </div>
+                  </section>
+                )}
+                <div className="consent-upload">
+                  <strong className="consent-upload-title">Consent Upload</strong>
+                  <div className="upload-options">
+                    <button type="button" className="action-button camera-btn"><Camera size={20} />Take Photo</button>
+                    <button type="button" className="action-button upload-btn"><Upload size={20} />Upload Image</button>
                   </div>
                 </div>
-
-                <div className="demo-consent-bottom">
-                  <label className={`mock-check-lbl ${demoPhase === 'checkbox-blinking' ? 'pulse-teal' : ''}`}>
-                    <input type="checkbox" checked={consentChecked} readOnly /><span>{consentData.checkboxLabel}</span>
-                  </label>
-                  <button className={`btn-premium ${demoPhase === 'button-blinking' ? 'pulse-teal' : ''}`} disabled={!consentChecked}>{consentData.buttonText}</button>
-                </div>
+                {!consentData.informedConsent && (
+                  <div className={`consent-checkbox ${demoPhase === 'checkbox-blinking' ? 'pulse-teal' : ''}`}>
+                    <input type="checkbox" checked={consentChecked} readOnly />
+                    <label>{consentData.checkboxLabel}</label>
+                  </div>
+                )}
+                <button type="button" className={demoPhase === 'button-blinking' ? 'pulse-teal' : ''} disabled={!consentChecked}>
+                  {consentData.buttonText}
+                </button>
               </div>
             )}
 
@@ -362,7 +566,7 @@ const Demo = () => {
               <div className="demo-step-content fade-in">
                 <div className="demo-step-nav-header">
                   <h2>{formStructure[currentStep - 1].title}</h2>
-                  <span className="demo-badge">Guided Tour</span>
+                  <span className="demo-badge">Version 2 Guided Tour</span>
                 </div>
                 <div className="demo-questions-viewport">
                   {formStructure[currentStep - 1].questions.map(q => renderQuestion(q))}
