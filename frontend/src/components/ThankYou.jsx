@@ -85,7 +85,7 @@ function ThankYou({ riskResult, formData, sessionId, formStructure, questionnair
     // // NEW: Ref to track the main question number across sections
     // const mainQuestionCounterRef = useRef(0);
 
-    const score = riskResult !== null ? (parseFloat(riskResult) / 100).toFixed(2) : null;
+    const score = riskResult !== null ? (parseFloat(riskResult) / 100).toFixed(4) : null;
     const isMale = formData?.Q47 === 'Male';
     const riskInterpretationData = tThankYou('interpretation.data', { returnObjects: true }) || [];
     const riskInterpretationDataEn = thankYouData.interpretation.data || [];

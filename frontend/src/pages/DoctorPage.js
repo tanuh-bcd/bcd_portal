@@ -659,23 +659,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
                     sessionId={selectedSession.id}
                     initialData={selectedSession.assessment}
                     readOnly={true}
-                    snehithaRisk={(() => {
-                      if (!selectedSession.responses) return null;
-                      const r = {};
-                      selectedSession.responses.forEach(resp => { r[resp.question] = resp.answer; });
-                      const age = parseInt(r['What is your current age? (Please enter a number - years)'] || r['Q1'] || '0') || 0;
-                      const aam = parseInt(r['What age were you when you had your first menstrual period? (Please enter a number)'] || r['Q10'] || '0') || 0;
-                      const irr = (r['Q12_Current'] === 'No' || r['Are your menstrual cycles regular? - Currently'] === 'No') ? 1 : 0;
-                      const bf = (r['Q17'] === 'greater than 24 months' || r['For how long did you breastfeed?'] === 'greater than 24 months') ? 1 : 0;
-                      const fh = (r['Q21'] === 'First Order (Mother, Sibling, Father)' || (r['Has anyone in your family been diagnosed with any type of cancer?'] || '').includes('First')) ? 1 : 0;
-                      const bx = (r['Q40'] === 'Yes' || r['Have you had a breast biopsy?'] === 'Yes') ? 1 : 0;
-                      const nul = (r['Q14'] === 'No' || r['Have you given birth to a child?'] === 'No') ? 1 : 0;
-                      const a25 = (r['Q16'] === '25 to 29') ? 1 : 0;
-                      const a30 = (r['Q16'] === 'After 30') ? 1 : 0;
-                      const ab = (nul || a25) ? 1 : 0;
-                      const lp = -0.940 + 0.027 * age - 0.082 * aam + 0.453 * irr - 0.892 * bf + 0.810 * fh + 1.420 * bx + 0.811 * ab + 1.035 * a30;
-                      return ((1 / (1 + Math.exp(-lp))) * 100).toFixed(2);
-                    })()}
+                    riskCategory={selectedSession.risk_category}
                   />
                 ) : (
                   <div style={{ marginTop: 16, padding: '10px 16px', borderRadius: 6, backgroundColor: '#f0f4ff', border: '1px solid #c8d8f8', color: '#3a5a9e', fontSize: 13 }}>
@@ -687,23 +671,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
                     hospitalName={selectedSession.hospital_name}
                   sessionId={selectedSession.id}
                   initialData={selectedSession.assessment}
-                  snehithaRisk={(() => {
-                    if (!selectedSession.responses) return null;
-                    const r = {};
-                    selectedSession.responses.forEach(resp => { r[resp.question] = resp.answer; });
-                    const age = parseInt(r['What is your current age? (Please enter a number - years)'] || r['Q1'] || '0') || 0;
-                    const aam = parseInt(r['What age were you when you had your first menstrual period? (Please enter a number)'] || r['Q10'] || '0') || 0;
-                    const irr = (r['Q12_Current'] === 'No' || r['Are your menstrual cycles regular? - Currently'] === 'No') ? 1 : 0;
-                    const bf = (r['Q17'] === 'greater than 24 months' || r['For how long did you breastfeed?'] === 'greater than 24 months') ? 1 : 0;
-                    const fh = (r['Q21'] === 'First Order (Mother, Sibling, Father)' || (r['Has anyone in your family been diagnosed with any type of cancer?'] || '').includes('First')) ? 1 : 0;
-                    const bx = (r['Q40'] === 'Yes' || r['Have you had a breast biopsy?'] === 'Yes') ? 1 : 0;
-                    const nul = (r['Q14'] === 'No' || r['Have you given birth to a child?'] === 'No') ? 1 : 0;
-                    const a25 = (r['Q16'] === '25 to 29') ? 1 : 0;
-                    const a30 = (r['Q16'] === 'After 30') ? 1 : 0;
-                    const ab = (nul || a25) ? 1 : 0;
-                    const lp = -0.940 + 0.027 * age - 0.082 * aam + 0.453 * irr - 0.892 * bf + 0.810 * fh + 1.420 * bx + 0.811 * ab + 1.035 * a30;
-                    return ((1 / (1 + Math.exp(-lp))) * 100).toFixed(2);
-                  })()}
+                  riskCategory={selectedSession.risk_category}
                   onSaveSuccess={() => {
                     fetchSessions();
                     setTimeout(() => setIsModalOpen(false), 2000);
