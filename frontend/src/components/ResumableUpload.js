@@ -13,7 +13,8 @@ const ResumableUpload = ({
   readOnly = false,
   requiredExtension,
 }) => {
-  const [file, setFile] = useState(null);
+  const [fileState, setFile] = useState(null);
+  const file = fileState;
   const [progress, setProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(null);
@@ -21,19 +22,23 @@ const ResumableUpload = ({
   const [uploadedAttachment, setUploadedAttachment] = useState(null);
   const xhrRef = useRef(null);
 
-  const validateFile = (selected) => {
-    if (requiredExtension && !selected.name.toLowerCase().endsWith(requiredExtension.toLowerCase())) {
-      return `Invalid file format. Please upload a ${requiredExtension} DICOM file.`;
-    }
-
-    return null;
+  // DICOM files from some PACS exports have no ".dcm" extension, so accept a
+  // file if it has the extension OR carries the DICOM magic bytes ("DICM" at offset 128).
+  const validateFile = async (selected) => {
+    if (!requiredExtension) return null;
+    if (selected.name.toLowerCase().endsWith(requiredExtension.toLowerCase())) return null;
+    try {
+      const head = new Uint8Array(await selected.slice(128, 132).arrayBuffer());
+      if (String.fromCharCode(...head) === 'DICM') return null;
+    } catch (e) { /* fall through to error */ }
+    return `Invalid file. Please upload a DICOM (${requiredExtension}) file.`;
   };
 
-  const handleFileSelect = (e) => {
+  const handleFileSelect = async (e) => {
     const selected = e.target.files[0];
     if (!selected) return;
 
-    const validationError = validateFile(selected);
+    const validationError = await validateFile(selected);
     if (validationError) {
       setFile(null);
       setProgress(0);
@@ -47,16 +52,13 @@ const ResumableUpload = ({
     setProgress(0);
     setError(null);
     setDone(false);
+    // Upload immediately: a selected-but-not-uploaded file was being mistaken for "not uploaded".
+    upload(selected);
   };
 
-  const upload = async () => {
+  const upload = async (selectedFile) => {
+    const file = selectedFile instanceof File ? selectedFile : fileState;
     if (!file || !sessionId) return;
-
-    const validationError = validateFile(file);
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
 
     setUploading(true);
     setError(null);
@@ -120,6 +122,10 @@ const ResumableUpload = ({
         headers: { 'Authorization': `Bearer ${token}` },
         body: completeForm,
       });
+      if (!completeRes.ok) {
+        const errBody = await completeRes.json().catch(() => ({}));
+        throw new Error(errBody.detail || `File uploaded but could not be recorded (${completeRes.status}). Please retry.`);
+      }
       const completeData = await completeRes.json();
 
       setDone(true);
@@ -263,7 +269,7 @@ const ResumableUpload = ({
       {file && !done && !uploading && (
         <button
           type="button"
-          onClick={upload}
+          onClick={() => upload()}
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
             padding: '10px 16px', borderRadius: 8, border: 'none',
@@ -321,7 +327,7 @@ const ResumableUpload = ({
         <div style={{ fontSize: 12, color: '#dc3545', marginTop: 4 }}>
           {error}
           {file && (
-            <button type="button" onClick={upload} style={{
+            <button type="button" onClick={() => upload()} style={{
               background: 'none', border: 'none', color: '#14868C',
               cursor: 'pointer', fontSize: 12, fontWeight: 600, marginLeft: 8,
             }}>Retry</button>
