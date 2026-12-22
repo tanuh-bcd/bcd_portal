@@ -335,7 +335,7 @@ const RISK_CLASSES = [
   { value: 'High Risk', label: 'High Risk', color: '#fb7185' },
 ];
 
-const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaRisk, readOnly = false, hospitalName = '' }) => {
+const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, riskCategory, readOnly = false, hospitalName = '' }) => {
   const resolvedHospital = hospitalName || localStorage.getItem('hospitalName') || '';
   const isManipal = /manipal/i.test(resolvedHospital);
   const requireFields = !isManipal; 
@@ -501,7 +501,7 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
         </div>
 
         {/* Risk Stratification */}
-        {snehithaRisk && (
+        {riskCategory && (
           <div style={styles.card}>
             <div style={{ ...styles.cardHeader, background: 'linear-gradient(135deg, #e91e8c 0%, #c2185b 100%)' }}>
               <span style={styles.cardHeaderIcon}>&#9829;</span> Risk Stratification
@@ -509,11 +509,7 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
             <div style={{ ...styles.cardBody, textAlign: 'center' }}>
               <div style={{ marginTop: 4, display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
                 {RISK_CLASSES.map(rc => {
-                  const score = parseFloat(snehithaRisk) / 100;
-                  const isActive = (rc.value === 'Baseline Risk' && score < 0.4004) ||
-                    (rc.value === 'Evident Risk' && score >= 0.4004 && score < 0.574) ||
-                    (rc.value === 'Significant Risk' && score >= 0.574 && score < 0.795) ||
-                    (rc.value === 'High Risk' && score >= 0.795);
+                  const isActive = rc.value === riskCategory;
                   return (
                     <div key={rc.value} style={{
                       padding: '6px 14px', borderRadius: 20, fontSize: 13, fontWeight: 600,
@@ -580,10 +576,10 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
                 <div style={{ textAlign: 'center', fontWeight: 600, color: '#14868C', marginBottom: 10, fontSize: 14 }}>Left Breast</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={uploadSlotStyle(requireFields && !readOnly && !isUploaded('mammo_cc_left'))}>
-                    <ResumableUpload label="CC Left" hint=".dcm / .DCM (up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_cc_left" sessionId={sessionId} existing={getAttachmentByType('mammo_cc_left')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
+                    <ResumableUpload label="CC Left" hint="DICOM (.dcm, up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_cc_left" sessionId={sessionId} existing={getAttachmentByType('mammo_cc_left')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
                   </div>
                   <div style={uploadSlotStyle(requireFields && !readOnly && !isUploaded('mammo_mlo_left'))}>
-                    <ResumableUpload label="MLO Left" hint=".dcm / .DCM (up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_mlo_left" sessionId={sessionId} existing={getAttachmentByType('mammo_mlo_left')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
+                    <ResumableUpload label="MLO Left" hint="DICOM (.dcm, up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_mlo_left" sessionId={sessionId} existing={getAttachmentByType('mammo_mlo_left')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
                   </div>
                 </div>
               </div>
@@ -591,10 +587,10 @@ const DoctorAssessmentForm = ({ sessionId, initialData, onSaveSuccess, snehithaR
                 <div style={{ textAlign: 'center', fontWeight: 600, color: '#14868C', marginBottom: 10, fontSize: 14 }}>Right Breast</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={uploadSlotStyle(requireFields && !readOnly && !isUploaded('mammo_cc_right'))}>
-                    <ResumableUpload label="CC Right" hint=".dcm / .DCM (up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_cc_right" sessionId={sessionId} existing={getAttachmentByType('mammo_cc_right')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
+                    <ResumableUpload label="CC Right" hint="DICOM (.dcm, up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_cc_right" sessionId={sessionId} existing={getAttachmentByType('mammo_cc_right')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
                   </div>
                   <div style={uploadSlotStyle(requireFields && !readOnly && !isUploaded('mammo_mlo_right'))}>
-                    <ResumableUpload label="MLO Right" hint=".dcm / .DCM (up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_mlo_right" sessionId={sessionId} existing={getAttachmentByType('mammo_mlo_right')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
+                    <ResumableUpload label="MLO Right" hint="DICOM (.dcm, up to 100MB)" accept=".dcm,.DCM,application/dicom" fileType="mammo_mlo_right" sessionId={sessionId} existing={getAttachmentByType('mammo_mlo_right')} onView={setViewingAttachment} onComplete={handleUploadComplete} readOnly={readOnly} requiredExtension=".dcm" />
                   </div>
                 </div>
               </div>
