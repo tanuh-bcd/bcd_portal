@@ -206,7 +206,7 @@ const PublicQuestionnairePage = () => {
             await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
             continue;
           }
-          alert(`Submission failed: ${detail}. Please try again.`);
+          alert(res.status === 409 ? detail : `Submission failed: ${detail}. Please try again.`);
           setFinalFormData(null);
           setIsSubmitting(false);
           return;
@@ -257,9 +257,9 @@ const PublicQuestionnairePage = () => {
       {step === 'consent' && <Consent onAccept={handleConsentAccept} />}
       {step === 'questionnaire' && (
         <Questionnaire
-          sessionId={sessionId}
           onSubmit={handleSubmit}
           isSubmitting={isSubmitting}
+          sessionId={sessionId}
           formStructure={formStructure}
           questionnaireData={questionnaireData}
           questionnaireDataEn={questionnaireDataEn}
