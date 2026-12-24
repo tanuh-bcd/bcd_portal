@@ -257,7 +257,6 @@ const PublicQuestionnairePage = () => {
       {step === 'consent' && <Consent onAccept={handleConsentAccept} />}
       {step === 'questionnaire' && (
         <Questionnaire
-          sessionId={sessionId}
           onSubmit={handleSubmit}
           isSubmitting={isSubmitting}
           sessionId={sessionId}
