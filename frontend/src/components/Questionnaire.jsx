@@ -33,6 +33,7 @@ function Questionnaire({
   questionnaireData,
   questionnaireDataEn,
   lockedHospitalName = '',
+  sessionId,
 }) {
   
   // NEW: Initialize i18next hook *only* for UI text
@@ -51,6 +52,8 @@ function Questionnaire({
   const [q27VideoConfirmed, setQ27VideoConfirmed] = useState(false);
   const [randomPatientId, setRandomPatientId] = useState('');
   const [hospitals, setHospitals] = useState([]);
+  const [subjectIdError, setSubjectIdError] = useState('');
+  const [isCheckingSubjectId, setIsCheckingSubjectId] = useState(false);
   
   // Helper to get the translated value for a condition
   const getTranslatedConditionValue = useCallback((condition) => {
@@ -108,6 +111,42 @@ function Questionnaire({
       .then(data => { if (Array.isArray(data)) setHospitals(data); })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const subjectId = String(formDataEn.V2_Q01 || '').trim();
+    const institute = String(formDataEn.V2_Q02 || '').trim();
+    setSubjectIdError('');
+    setIsCheckingSubjectId(false);
+    if (!sessionId || !subjectId || !institute) return undefined;
+
+    const controller = new AbortController();
+    const apiUrl = process.env.REACT_APP_API_URL || '';
+    const timeout = setTimeout(async () => {
+      setIsCheckingSubjectId(true);
+      try {
+        const response = await fetch(`${apiUrl}/api/validate-subject-id`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId, subjectId, institute }),
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const result = await response.json();
+        if (!controller.signal.aborted && result.duplicate) {
+          setSubjectIdError('This Subject ID already exists for the selected institute.');
+        }
+      } catch (error) {
+        if (error.name !== 'AbortError') setSubjectIdError('');
+      } finally {
+        if (!controller.signal.aborted) setIsCheckingSubjectId(false);
+      }
+    }, 450);
+
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [formDataEn.V2_Q01, formDataEn.V2_Q02, sessionId]);
   
   
   // Progress calculation - OPTIMIZED: Moved to useMemo to avoid extra render cycle
@@ -519,6 +558,8 @@ function Questionnaire({
             randomPatientId={randomPatientId}
             hospitals={hospitals}
             lockedHospitalName={lockedHospitalName}
+            subjectIdError={subjectIdError}
+            isCheckingSubjectId={isCheckingSubjectId}
           />
           {hasValidChildren && (
             <div className="sub-question-container visible">
@@ -622,6 +663,8 @@ function Questionnaire({
                     randomPatientId={randomPatientId}
                     hospitals={hospitals}
                     lockedHospitalName={lockedHospitalName}
+                    subjectIdError={subjectIdError}
+                    isCheckingSubjectId={isCheckingSubjectId}
                   />
                   {hasValidChildren && (
                     <div className="sub-question-container visible">

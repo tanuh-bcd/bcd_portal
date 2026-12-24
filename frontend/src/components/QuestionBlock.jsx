@@ -23,6 +23,8 @@ const QuestionBlock = ({
   randomPatientId, // NEW: Passed prop
   hospitals,
   lockedHospitalName,
+  subjectIdError,
+  isCheckingSubjectId,
   // Q27 specific props
   isQ27No,
   showQ27VideoPrompt,
@@ -171,14 +173,23 @@ const QuestionBlock = ({
         );
       }
       return (
-        <input
-          type={config.type || 'text'}
-          name={qName}
-          placeholder={placeholder}
-          value={formData[qName] || ''}
-          onChange={handleChange}
-          className="text-input"
-        />
+        <>
+          <input
+            type={config.type || 'text'}
+            name={qName}
+            placeholder={placeholder}
+            value={formData[qName] || ''}
+            onChange={handleChange}
+            className="text-input"
+            aria-invalid={config.key === 'V2_Q01' && Boolean(subjectIdError)}
+          />
+          {config.key === 'V2_Q01' && isCheckingSubjectId && (
+            <div className="field-validation-status" role="status">Checking Subject ID for this institute…</div>
+          )}
+          {config.key === 'V2_Q01' && subjectIdError && (
+            <div className="field-error" role="alert">{subjectIdError}</div>
+          )}
+        </>
       );
     }
 
@@ -325,7 +336,7 @@ const QuestionBlock = ({
 
   return (
     <React.Fragment>
-      <div className={`question-block ${validationErrors.includes(name) ? 'error' : ''}`}>
+      <div className={`question-block ${validationErrors.includes(name) || (qConfig.key === 'V2_Q01' && subjectIdError) ? 'error' : ''}`}>
         <label>
           {displayNumber} {data.question}
           {qConfig.required && <span className="required-asterisk">*</span>}
@@ -395,6 +406,9 @@ const arePropsEqual = (prev, next) => {
   if (prev.qConfig !== next.qConfig) return false;
   if (prev.displayNumber !== next.displayNumber) return false;
   if (prev.validationErrors.includes(name) !== next.validationErrors.includes(name)) return false;
+  if (name === 'V2_Q01'
+      && (prev.subjectIdError !== next.subjectIdError
+        || prev.isCheckingSubjectId !== next.isCheckingSubjectId)) return false;
 
   if (prev.randomPatientId !== next.randomPatientId) return false; // FIX: Q44 dependency
   if (prev.hospitals !== next.hospitals) return false;
