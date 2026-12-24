@@ -292,6 +292,56 @@ def _record_data_qc(db, app_db, session_id, version, answers, question_rows, que
     data_qc_alerts.send_alert_for_session(db, app_db, session_id)
 
 
+def _has_duplicate_subject_id(db, session_id, answers):
+    subject_id = str(answers.get(data_qc.SUBJECT_ID_KEY) or "").strip()
+    institute = str(answers.get(data_qc.INSTITUTE_KEY) or "").strip()
+    if not subject_id or not institute:
+        return False
+
+    return bool(db.execute(text(
+        "SELECT 1 FROM session_data_table AS subject "
+        "JOIN session_data_table AS hospital ON hospital.session_id = subject.session_id "
+        "WHERE subject.question_key = :subject_key "
+        "AND LOWER(TRIM(subject.answer)) = LOWER(:subject_id) "
+        "AND hospital.question_key = :hospital_key "
+        "AND LOWER(TRIM(hospital.answer)) = LOWER(:institute) "
+        "AND subject.session_id <> :current_session_id LIMIT 1"
+    ), {
+        "subject_key": data_qc.SUBJECT_ID_KEY,
+        "subject_id": subject_id,
+        "hospital_key": data_qc.INSTITUTE_KEY,
+        "institute": institute,
+        "current_session_id": session_id,
+    }).scalar())
+
+
+class SubjectIdValidationPayload(BaseModel):
+    sessionId: str
+    subjectId: str
+    institute: str
+
+
+@router.post("/validate-subject-id")
+def validate_subject_id(
+    payload: SubjectIdValidationPayload,
+    db: Session = Depends(get_questionnaire_db),
+):
+    session_row = db.execute(
+        text("SELECT questionnaire_version FROM session_table WHERE session_id = :sid"),
+        {"sid": payload.sessionId},
+    ).fetchone()
+    if not session_row:
+        raise HTTPException(status_code=404, detail="Session not found. Please start a new questionnaire.")
+    if int(session_row[0] or 1) != 2:
+        return {"duplicate": False}
+
+    duplicate = _has_duplicate_subject_id(db, payload.sessionId, {
+        data_qc.SUBJECT_ID_KEY: payload.subjectId,
+        data_qc.INSTITUTE_KEY: payload.institute,
+    })
+    return {"duplicate": duplicate}
+
+
 class SubmitPayload(BaseModel):
     sessionId: str
     formDataEn: Dict[str, Any]
@@ -318,6 +368,13 @@ def submit_questionnaire(
 
     try:
         questionnaire_version = int(session_row[1] or 1)
+        if questionnaire_version == 2 and _has_duplicate_subject_id(db, session_id, form_data_en):
+            raise HTTPException(
+                status_code=409,
+                detail="This Subject ID is already registered for the selected hospital. "
+                       "Please verify the Subject ID",
+            )
+
         risk_percentage = None
         risk_cat = None
         weights = _get_active_weights(app_db)
