@@ -466,12 +466,6 @@
   margin-top: clamp(4px, 0.5vw, 6px);
 }
 
-.field-validation-status {
-  color: #5f6368;
-  font-size: clamp(0.75rem, 0.95vw, 0.9rem);
-  margin-top: clamp(4px, 0.5vw, 6px);
-}
-
 .consent-container,
 .questionnaire-container,
 .thank-you-dialog {
