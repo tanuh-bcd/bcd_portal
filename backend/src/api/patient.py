@@ -30,10 +30,6 @@ FILE_TYPE_MAP = {
     "mammo_mlo_left": "mammogram",
     "mammo_mlo_right": "mammogram",
     "mammo_reading": "mammogram-report",
-    "annot_cc_left": "annotation",
-    "annot_cc_right": "annotation",
-    "annot_mlo_left": "annotation",
-    "annot_mlo_right": "annotation",
     "us_video": "ultrasound",
     "us_reading": "ultrasound-report",
     "biopsy_reading": "biopsy",
@@ -547,10 +543,6 @@ async def create_doctor_assessment(
     us_video: Optional[UploadFile] = File(None),
     us_reading: Optional[UploadFile] = File(None),
     biopsy_doc: Optional[UploadFile] = File(None),
-    annot_cc_left: Optional[UploadFile] = File(None),
-    annot_cc_right: Optional[UploadFile] = File(None),
-    annot_mlo_left: Optional[UploadFile] = File(None),
-    annot_mlo_right: Optional[UploadFile] = File(None),
     db: Session = Depends(get_db),
     q_db: Session = Depends(get_questionnaire_db),
     current_user: dict = Depends(get_current_user)
@@ -670,9 +662,7 @@ async def create_doctor_assessment(
         (mammo_cc_left, "mammo_cc_left"), (mammo_cc_right, "mammo_cc_right"),
         (mammo_mlo_left, "mammo_mlo_left"), (mammo_mlo_right, "mammo_mlo_right"),
         (mammo_reading, "mammo_reading"), (us_video, "us_video"),
-        (us_reading, "us_reading"), (annot_cc_left, "annot_cc_left"),
-        (annot_cc_right, "annot_cc_right"), (annot_mlo_left, "annot_mlo_left"),
-        (annot_mlo_right, "annot_mlo_right"),
+        (us_reading, "us_reading"),
     ]:
         if file_obj and file_obj.filename:
             file_uploads.append((file_obj, file_type, True, None))

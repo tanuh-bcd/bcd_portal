@@ -12,10 +12,6 @@ const FILE_TYPE_LABELS = {
   us_video: 'Breast Ultrasound (USG Breast)',
   us_reading: 'Breast Ultrasound Report',
   biopsy_reading: 'Biopsy Report',
-  annot_cc_left: 'CC Left Annotation',
-  annot_mlo_left: 'MLO Left Annotation',
-  annot_cc_right: 'CC Right Annotation',
-  annot_mlo_right: 'MLO Right Annotation',
 };
 
 const ADDITIONAL_LABELS = {

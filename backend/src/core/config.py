@@ -7,8 +7,7 @@ load_dotenv()
 
 
 def _cfg(name: str, default: str = "") -> str:
-    # return os.getenv(name) or get_secret(name, default)
-    return os.getenv(name, default)
+    return os.getenv(name) or get_secret(name, default)
 
 
 class Settings:
@@ -38,6 +37,7 @@ class Settings:
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
 
     GCP_STORAGE_BUCKET: str = _cfg("GCP_STORAGE_BUCKET")
+    RETROSPECTIVE_SOURCE_BUCKET: str = _cfg("RETROSPECTIVE_SOURCE_BUCKET", "")
 
     CLOUD_SQL_CONNECTION_NAME: str = _cfg("CLOUD_SQL_CONNECTION_NAME")
     USE_CLOUD_SQL_CONNECTOR: bool = _cfg("USE_CLOUD_SQL_CONNECTOR", "false").lower() == "true"
@@ -75,7 +75,10 @@ class Settings:
     )
     REMINDER_CC_EMAILS: str = _cfg(
         "REMINDER_CC_EMAILS",
-        "bcs@tanuh.ai",
+        (
+            "ashwin.rajkumar@tanuh.ai,phaneendra.yalavarthy@tanuh.ai,"
+            "vaishnavi.joshi@tanuh.ai,meghna.manoj@tanuh.ai,palivela.sanjana@tanuh.ai"
+        ),
     )
     REMINDER_AGGREGATE_RECIPIENTS: str = _cfg(
         "REMINDER_AGGREGATE_RECIPIENTS",
