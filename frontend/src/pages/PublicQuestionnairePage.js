@@ -30,6 +30,12 @@ const NUMERIC_OVERRIDES = {
     type: 'number', min: 10, max: 60, step: 1, integerOnly: true,
     placeholder: 'e.g., 25 (years)', clearAnswers: true,
   },
+  // 11a age at first period, in years: plain number input, no "I don't know"
+  // (min/max come from the DB row).
+  V2_Q11A: {
+    type: 'number', step: 1, integerOnly: true,
+    placeholder: 'e.g., 13 (years)', clearAnswers: true,
+  },
   // 13f total breastfeeding duration, in months; keeps the "I don't know" choice
   V2_Q13E: {
     type: 'number_or_unknown', min: 0, max: 360, step: 1, integerOnly: true,
