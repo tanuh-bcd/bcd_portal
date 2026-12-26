@@ -416,6 +416,10 @@ function Questionnaire({
   // handleSubmit (with default value logic) - Modified for translated text
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (progress < 100) {
+      alert(t('ui.errors.incompleteForm', { progress, defaultValue: 'Your form is {{progress}}% complete. Please complete 100% of the form to submit.' }));
+      return;
+    }
     setValidationErrors([]);
 
     const dataToSubmit = { ...formData };
@@ -683,9 +687,26 @@ function Questionnaire({
               {t('ui.submitButton.loading')}
             </button>
           ) : (
-            <button type="submit" className="submit-button">
-              {t('ui.submitButton.default')}
-            </button>
+            <>
+              <button
+                type="submit"
+                className="submit-button"
+                disabled={progress < 100}
+                style={progress < 100 ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+              >
+                {t('ui.submitButton.default')}
+              </button>
+              {progress < 100 && (
+                <p style={{ textAlign: 'center', marginTop: 8, fontSize: '0.9rem' }}>
+                  {t('ui.errors.incompleteForm', { progress, defaultValue: 'Your form is {{progress}}% complete. Please complete 100% of the form to submit.' })}
+                </p>
+              )}
+              {progress < 100 && (
+                <p style={{ textAlign: 'center', marginTop: 2, fontSize: '0.8rem', opacity: 0.75 }}>
+                  {t('ui.errors.submitDisabledHint', { defaultValue: 'The Submit button will be enabled when progress reaches 100%.' })}
+                </p>
+              )}
+            </>
           )}
         </div>
       </form>
