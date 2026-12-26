@@ -86,14 +86,20 @@ def _to_number(value):
         return None
 
 
+def _to_int(value) -> int:
+    """Best-effort int: "13", "13.5", 13 -> int; blanks / "I don't know" -> 0."""
+    number = _to_number(value)
+    return int(number) if number is not None and math.isfinite(number) else 0
+
+
 def calculate_snehitha_risk(
     form_data: dict,
     weights: Dict[str, float],
     questionnaire_version: int = 1,
 ) -> str:
     if questionnaire_version == 2:
-        age = int(form_data.get("V2_Q03", 0) or 0)
-        age_at_menarche = int(form_data.get("V2_Q11A", 0) or 0)
+        age = _to_int(form_data.get("V2_Q03"))
+        age_at_menarche = _to_int(form_data.get("V2_Q11A"))
         irregular_cycles = 1 if form_data.get("V2_Q11_CYCLES") == "No" else 0
         # V2_Q13E is now a number of months (or "I don't know"); the old
         # range label is still accepted for previously collected answers.
@@ -109,8 +115,8 @@ def calculate_snehitha_risk(
         is_nullipara = form_data.get("V2_Q13") == "No"
         age_first_birth = form_data.get("V2_Q13_AGE_FIRST_BIRTH")
     else:
-        age = int(form_data.get("Q1", 0) or 0)
-        age_at_menarche = int(form_data.get("Q10", 0) or 0)
+        age = _to_int(form_data.get("Q1"))
+        age_at_menarche = _to_int(form_data.get("Q10"))
         irregular_cycles = 1 if form_data.get("Q12_Current") == "No" else 0
         breastfeeding_24m = 1 if form_data.get("Q17") == "greater than 24 months" else 0
         first_degree_relatives = 1 if form_data.get("Q21") == "First Order (Mother, Sibling, Father)" else 0
@@ -432,7 +438,8 @@ def submit_questionnaire(
         raise
     except Exception as e:
         db.rollback()
-        print(f"Error submitting questionnaire for session {session_id}: {e}")
+        import traceback
+        print(f"Error submitting questionnaire for session {session_id}: {e!r}\n{traceback.format_exc()}")
         raise HTTPException(
             status_code=500,
             detail="Could not save your responses. Please try submitting again.",
