@@ -18,6 +18,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
   const [hospitalSummary, setHospitalSummary] = useState([]);
   const [hospitalSessions, setHospitalSessions] = useState({});
   const [hospitalSessionsLoading, setHospitalSessionsLoading] = useState({});
+  const [hospitalSearch, setHospitalSearch] = useState({});
   const PAGE_SIZE = 20;
   const isSuperViewer = localStorage.getItem('isSuperViewer') === 'true';
   const userEmail = (localStorage.getItem('userEmail') || '').toLowerCase();
@@ -26,20 +27,23 @@ const DoctorPage = ({ isEmbedded = false }) => {
   // Data QC column + details modal: only for Test / Tanuh Foundation logins.
   const QC_HOSPITALS = ['Test', 'Tanuh Foundation'];
   const showQcColumn = QC_HOSPITALS.includes(localStorage.getItem('hospitalName') || '');
-  const [qcModal, setQcModal] = useState({ open: false, session: null, loading: false, error: null, data: null });
+  const [qcModal, setQcModal] = useState({ open: false, kind: 'data', session: null, loading: false, error: null, data: null });
 
-  const qcColor = (session) => {
-    if (session.data_qc_status === 'Passed') return '#15803d';
-    const s = session.data_qc_score;
+  // kind: 'data' (questionnaire QC) | 'assessment' (clinical assessment QC)
+  const qcColor = (session, kind = 'data') => {
+    const prefix = kind === 'assessment' ? 'assessment_qc' : 'data_qc';
+    if (session[`${prefix}_status`] === 'Passed') return '#15803d';
+    const s = session[`${prefix}_score`];
     return s >= 70 ? '#b45309' : '#b91c1c';
   };
 
-  const openQcDetails = async (session) => {
-    setQcModal({ open: true, session, loading: true, error: null, data: null });
+  const openQcDetails = async (session, kind = 'data') => {
+    setQcModal({ open: true, kind, session, loading: true, error: null, data: null });
     try {
       const token = localStorage.getItem('token');
       const apiUrl = process.env.REACT_APP_API_URL || '';
-      const response = await fetch(`${apiUrl}/api/v1/doctor/sessions/${encodeURIComponent(session.id)}/qc`, {
+      const suffix = kind === 'assessment' ? 'assessment-qc' : 'qc';
+      const response = await fetch(`${apiUrl}/api/v1/doctor/sessions/${encodeURIComponent(session.id)}/${suffix}`, {
         headers: { 'Authorization': `Bearer ${token}` },
       });
       if (!response.ok) {
@@ -283,6 +287,57 @@ const DoctorPage = ({ isEmbedded = false }) => {
     return ` ${arrow}`;
   };
 
+  const mammoLabel = (session) => {
+    const isSMR = session.has_mammo_reading === 'SMR';
+    const isYes = session.has_mammo_dicom && (session.has_mammo_reading === 'Yes' || isSMR);
+    return isSMR ? 'Yes (SMR)' : isYes ? 'Yes' : 'No';
+  };
+
+  const usLabel = (session) => {
+    const isSMR = session.has_us_reading === 'SMR';
+    const isYes = (session.has_us_video === 'Yes' || session.has_us_video === 'SMR')
+      && (session.has_us_reading === 'Yes' || isSMR);
+    return isSMR ? 'Yes (SMR)' : isYes ? 'Yes' : 'No';
+  };
+
+  const formatSessionDate = (ts) => (ts
+    ? new Date(ts).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    : '-');
+
+  const qcLabel = (score, status) => (score === null || score === undefined
+    ? '-' : (status === 'Passed' ? 'Passed' : `${score}%`));
+
+  // Text of every visible column for a row, so search matches what the user sees.
+  const sessionSearchText = (session, showHospitalCol) => [
+    session.patient_id || session.id?.substring(0, 8),
+    session.id,
+    showHospitalCol ? session.hospital_name : '',
+    formatSessionDate(session.consent_timestamp),
+    session.risk_category,
+    session.has_assessment ? 'Yes' : 'No',
+    mammoLabel(session),
+    usLabel(session),
+    session.has_biopsy ? 'Yes' : 'No',
+    session.has_additional_docs ? 'Yes' : 'No',
+    showQcColumn ? qcLabel(session.data_qc_score, session.data_qc_status) : '',
+    showQcColumn ? qcLabel(session.assessment_qc_score, session.assessment_qc_status) : '',
+  ].filter(Boolean).join(' | ').toLowerCase();
+
+  // Every whitespace-separated word must match some column (AND), so "high yes" narrows down.
+  const filterSessions = (sessionList, rawTerm, showHospitalCol) => {
+    const words = (rawTerm || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return sessionList;
+    return sessionList.filter(sess => {
+      const text = sessionSearchText(sess, showHospitalCol);
+      return words.every(w => text.includes(w));
+    });
+  };
+
+  const setHospitalSearchTerm = (name, value) => {
+    setHospitalSearch(prev => ({ ...prev, [name]: value }));
+    setInstitutionPages(prev => ({ ...prev, [name]: 1 }));
+  };
+
   const renderSessionTable = (sessionList, showHospitalCol) => (
     <div style={tableContainerStyle}>
       <table style={tableStyle}>
@@ -302,6 +357,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
             <th style={thCenterStyle}>Biopsy</th>
             <th style={thCenterStyle}>Additional Docs</th>
             {showQcColumn && <th style={thCenterStyle}>Data QC</th>}
+            {showQcColumn && <th style={thCenterStyle}>Assessment QC</th>}
             <th style={thCenterStyle}>Actions</th>
           </tr>
         </thead>
@@ -310,7 +366,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
             <tr key={session.id} style={rowStyle}>
               <td style={{ ...tdStyle, textAlign: 'center' }}>{session.patient_id || session.id?.substring(0, 8)}</td>
               {showHospitalCol && <td style={{ ...tdStyle, textAlign: 'center', fontSize: 12 }}>{session.hospital_name || '-'}</td>}
-              <td style={{ ...tdStyle, textAlign: 'center', fontSize: 12 }}>{session.consent_timestamp ? new Date(session.consent_timestamp).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '-'}</td>
+              <td style={{ ...tdStyle, textAlign: 'center', fontSize: 12 }}>{formatSessionDate(session.consent_timestamp)}</td>
               <td style={{ ...tdStyle, textAlign: 'center' }}>
                 {session.risk_category ? (
                   <span style={{
@@ -340,35 +396,22 @@ const DoctorPage = ({ isEmbedded = false }) => {
                 {session.has_us_reading === 'SMR' ? 'Yes (SMR)' : session.has_us_reading === 'Yes' ? 'Yes' : 'No'}
               </td> */}
               <td style={{ ...tdStyle, textAlign: 'center' }}>
-                {(() => {
-                  const isSMR = session.has_mammo_reading === 'SMR';
-                  const isYes = session.has_mammo_dicom && (session.has_mammo_reading === 'Yes' || isSMR);
-                  return (
-                    <span style={{
-                      color: isSMR ? '#0d6efd' : isYes ? 'green' : 'red',
-                      fontWeight: 'bold',
-                      fontSize: isSMR ? 12 : 'inherit',
-                    }}>
-                      {isSMR ? 'Yes (SMR)' : isYes ? 'Yes' : 'No'}
-                    </span>
-                  );
-                })()}
+                <span style={{
+                  color: mammoLabel(session) === 'Yes (SMR)' ? '#0d6efd' : mammoLabel(session) === 'Yes' ? 'green' : 'red',
+                  fontWeight: 'bold',
+                  fontSize: mammoLabel(session) === 'Yes (SMR)' ? 12 : 'inherit',
+                }}>
+                  {mammoLabel(session)}
+                </span>
               </td>
               <td style={{ ...tdStyle, textAlign: 'center' }}>
-                {(() => {
-                  const isSMR = session.has_us_reading === 'SMR';
-                  const isYes = (session.has_us_video === 'Yes' || session.has_us_video === 'SMR')
-                    && (session.has_us_reading === 'Yes' || isSMR);
-                  return (
-                    <span style={{
-                      color: isSMR ? '#0d6efd' : isYes ? 'green' : 'red',
-                      fontWeight: 'bold',
-                      fontSize: isSMR ? 12 : 'inherit',
-                    }}>
-                      {isSMR ? 'Yes (SMR)' : isYes ? 'Yes' : 'No'}
-                    </span>
-                  );
-                })()}
+                <span style={{
+                  color: usLabel(session) === 'Yes (SMR)' ? '#0d6efd' : usLabel(session) === 'Yes' ? 'green' : 'red',
+                  fontWeight: 'bold',
+                  fontSize: usLabel(session) === 'Yes (SMR)' ? 12 : 'inherit',
+                }}>
+                  {usLabel(session)}
+                </span>
               </td>
               <td style={statusCellStyle(session.has_biopsy)}>
                 {session.has_biopsy ? 'Yes' : 'No'}
@@ -385,6 +428,19 @@ const DoctorPage = ({ isEmbedded = false }) => {
                       </span>
                       {', '}
                       <button onClick={() => openQcDetails(session)} style={qcLinkStyle}>View details</button>
+                    </>
+                  )}
+                </td>
+              )}
+              {showQcColumn && (
+                <td style={{ ...tdStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>
+                  {session.assessment_qc_score === null || session.assessment_qc_score === undefined ? '-' : (
+                    <>
+                      <span style={{ fontWeight: 700, color: qcColor(session, 'assessment') }}>
+                        {session.assessment_qc_status === 'Passed' ? 'Passed' : `${session.assessment_qc_score}%`}
+                      </span>
+                      {', '}
+                      <button onClick={() => openQcDetails(session, 'assessment')} style={qcLinkStyle}>View details</button>
                     </>
                   )}
                 </td>
@@ -486,14 +542,29 @@ const DoctorPage = ({ isEmbedded = false }) => {
                   <p style={{ fontSize: 13, color: '#888' }}>No sessions found for this institution.</p>
                 )}
                 {hospitalSessions[h.hospital_name] && hospitalSessions[h.hospital_name].length > 0 && (() => {
-                  const instSessions = sortSessions(hospitalSessions[h.hospital_name]);
+                  const allInst = hospitalSessions[h.hospital_name];
+                  const hTerm = hospitalSearch[h.hospital_name] || '';
+                  const instSessions = sortSessions(filterSessions(allInst, hTerm, false));
                   const instPage = institutionPages[h.hospital_name] || 1;
                   const totalPages = Math.ceil(instSessions.length / PAGE_SIZE);
                   const paginated = instSessions.slice((instPage - 1) * PAGE_SIZE, instPage * PAGE_SIZE);
                   return (
                     <>
-                      <div style={{ fontSize: 12, color: '#888', marginBottom: 6 }}>{instSessions.length} subject{instSessions.length !== 1 ? 's' : ''}</div>
-                      {renderSessionTable(paginated, false)}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 10, flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: 12, color: '#888' }}>
+                          {instSessions.length} subject{instSessions.length !== 1 ? 's' : ''}{hTerm && ` (filtered from ${allInst.length})`}
+                        </div>
+                        <input
+                          type="text"
+                          placeholder={`Search ${h.hospital_name} (any column)...`}
+                          value={hTerm}
+                          onChange={(e) => setHospitalSearchTerm(h.hospital_name, e.target.value)}
+                          style={{ width: 280, padding: '7px 12px', borderRadius: 8, border: '1.5px solid #c8e0e2', fontSize: 13, outline: 'none', fontFamily: 'inherit' }}
+                        />
+                      </div>
+                      {instSessions.length === 0
+                        ? <p style={{ fontSize: 13, color: '#888' }}>No subjects match "{hTerm}".</p>
+                        : renderSessionTable(paginated, false)}
                       {renderPagination(instSessions.length, instPage, (p) => setInstitutionPage(h.hospital_name, p))}
                     </>
                   );
@@ -528,7 +599,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <input
             type="text"
-            placeholder={isSuperViewer ? 'Search by Subject ID or Institution...' : 'Search by Subject ID...'}
+            placeholder={isSuperViewer ? 'Search institutions...' : 'Search any column...'}
             value={searchTerm}
             onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
             style={{ width: 260, padding: '8px 14px', borderRadius: 8, border: '1.5px solid #c8e0e2', fontSize: 13, outline: 'none', fontFamily: 'inherit' }}
@@ -544,12 +615,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
       {(() => {
         if (isSuperViewer) return null;
 
-        const filtered = sessions.filter(s => {
-          if (!searchTerm) return true;
-          const term = searchTerm.toLowerCase();
-          return (s.patient_id || '').toLowerCase().includes(term)
-            || (s.id || '').toLowerCase().includes(term);
-        });
+        const filtered = filterSessions(sessions, searchTerm, false);
 
         if (!loading && !error && sessions.length === 0) return <p>No sessions found.</p>;
         if (!loading && !error && filtered.length === 0) return <p>No subjects match "{searchTerm}".</p>;
@@ -576,7 +642,7 @@ const DoctorPage = ({ isEmbedded = false }) => {
           <div style={modalContentStyle} onClick={(e) => e.stopPropagation()}>
             <div style={modalHeaderStyle}>
               <h3>
-                Data QC details · Subject {qcModal.session?.patient_id || qcModal.session?.id}
+                {qcModal.kind === 'assessment' ? 'Assessment QC details' : 'Data QC details'} · Subject {qcModal.session?.patient_id || qcModal.session?.id}
                 {qcModal.data && ` · ${qcModal.data.score}% (${qcModal.data.passed_checks} of ${qcModal.data.total_checks} checks passed)`}
               </h3>
               <button style={closeButtonStyle} onClick={() => setQcModal(prev => ({ ...prev, open: false }))}>&times;</button>
