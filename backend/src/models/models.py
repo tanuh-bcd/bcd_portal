@@ -275,6 +275,20 @@ class DoctorAssessment(Base):
     doctor = relationship("User")
     attachments = relationship("Attachment", back_populates="assessment", cascade="all, delete-orphan")
 
+class AssessmentQC(Base):
+    """Automatic QC result of a saved doctor assessment (one row per subject, upserted on every save)."""
+    __tablename__ = "assessment_qc_table"
+
+    patient_session_id = Column(String(36), primary_key=True)
+    assessment_id = Column(Integer, nullable=False)
+    qc_score = Column(Integer, nullable=False)
+    qc_status = Column(String(10), nullable=False)
+    passed_checks = Column(Integer, nullable=False)
+    total_checks = Column(Integer, nullable=False)
+    checks_json = Column(Text, nullable=False)
+    updated_at = Column(DateTime, nullable=False)
+
+
 class Attachment(Base):
     __tablename__ = "attachments"
 

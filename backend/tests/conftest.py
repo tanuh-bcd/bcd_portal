@@ -142,3 +142,21 @@ def get_token(role="Admin", email=None, hospital_id="clinic_00001"):
     if email is None:
         email = f"{role.lower()}@test.com"
     return create_access_token(data={"sub": email, "hospital_id": hospital_id, "role": role})
+
+
+@pytest.fixture(autouse=True)
+def _assessment_qc_uses_test_sessions(monkeypatch):
+    """The post-save Assessment QC task opens its own sessions; point it at the SQLite test DBs."""
+    from contextlib import contextmanager
+    from backend.src.services import assessment_qc_runner
+
+    @contextmanager
+    def _open():
+        app_db, q_db = TestSession(), TestQSession()
+        try:
+            yield app_db, q_db
+        finally:
+            app_db.close()
+            q_db.close()
+
+    monkeypatch.setattr(assessment_qc_runner, "open_sessions", _open)
