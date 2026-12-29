@@ -20,3 +20,5 @@ pydicom
 pylibjpeg
 pylibjpeg-openjpeg
 pillow
+pypdf
+pytesseract

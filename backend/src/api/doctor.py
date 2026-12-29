@@ -4,8 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import text, bindparam
 from ..db.session import get_db, get_questionnaire_db, get_pilot_deployment_db
-from ..models.models import DoctorAssessment, Attachment, Hospital
+from ..models.models import DoctorAssessment, Attachment, Hospital, AssessmentQC
 from ..schemas.schemas import PatientSessionListItem, PatientSessionDetail, DataQCDetail
+from ..core import assessment_qc
 from ..core.pilot_study import is_pilot_study_hospital
 from ..mammogram_service import get_pilot_deployment_submission_counts
 from .auth import get_current_user
@@ -76,6 +77,16 @@ def _get_data_qc_summaries(q_db, session_ids) -> dict:
     except Exception:
         return {}
     return {r[0]: {"data_qc_score": r[1], "data_qc_status": r[2]} for r in rows}
+
+
+def _get_assessment_qc_summaries(app_db, session_ids) -> dict:
+    if not session_ids:
+        return {}
+    try:
+        rows = app_db.query(AssessmentQC).filter(AssessmentQC.patient_session_id.in_(list(session_ids))).all()
+    except Exception:
+        return {}
+    return {r.patient_session_id: {"assessment_qc_score": r.qc_score, "assessment_qc_status": r.qc_status} for r in rows}
 
 
 def _get_attachment_flags(assessment):
@@ -430,6 +441,9 @@ def get_patient_sessions(
         qc = _get_data_qc_summaries(q_db, [r["id"] for r in result])
         for r in result:
             r.update(qc.get(r["id"], {}))
+        aqc_rows = _get_assessment_qc_summaries(app_db, [r["id"] for r in result])
+        for r in result:
+            r.update(aqc_rows.get(r["id"], {}))
 
     if sort and "assessment" in sort:
         for part in sort.split(","):
@@ -470,6 +484,30 @@ def get_session_data_qc(
         "passed_checks": row[2],
         "total_checks": row[3],
         "checks": json.loads(row[4]),
+    }
+
+
+@router.get("/sessions/{session_id}/assessment-qc", response_model=DataQCDetail)
+def get_session_assessment_qc(
+    session_id: str,
+    app_db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    if not _can_view_data_qc(app_db, current_user):
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    row = app_db.query(AssessmentQC).filter(AssessmentQC.patient_session_id == session_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="No Assessment QC result for this session yet")
+
+    return {
+        "score": row.qc_score,
+        "status": row.qc_status,
+        "passed_checks": row.passed_checks,
+        "total_checks": row.total_checks,
+        # Labels are read from the code so wording changes apply to already-stored results.
+        "checks": [{**c, "label": assessment_qc.CHECK_LABELS.get(c["key"], c["label"])}
+                   for c in json.loads(row.checks_json)],
     }
 
 

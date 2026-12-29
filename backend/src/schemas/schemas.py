@@ -174,6 +174,8 @@ class PatientSessionListItem(BaseModel):
     data_source: Optional[str] = None
     data_qc_score: Optional[int] = None
     data_qc_status: Optional[str] = None
+    assessment_qc_score: Optional[int] = None
+    assessment_qc_status: Optional[str] = None
 
     class Config:
         from_attributes = True

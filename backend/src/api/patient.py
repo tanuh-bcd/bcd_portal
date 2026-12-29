@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, status, Form
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, UploadFile, File, status, Form
 from sqlalchemy.orm import Session, joinedload
 from ..db.session import get_db, get_questionnaire_db
 from ..models.models import PatientSession, Question, QuestionTranslation, QuestionOption, QuestionOptionTranslation, QuestionnaireVersion, PatientResponse, DoctorAssessment, Attachment
@@ -520,6 +520,7 @@ async def submit_questionnaire(
 
 @router.post("/assessment", response_model=DoctorAssessmentResponse)
 async def create_doctor_assessment(
+    background_tasks: BackgroundTasks,
     patient_session_id: str = Form(...),
     questionnaire_feedback: Optional[str] = Form(None),
     is_questionnaire_correct: bool = Form(False),
@@ -675,4 +676,6 @@ async def create_doctor_assessment(
 
     db.refresh(assessment)
     assessment.upload_warnings = upload_warnings if upload_warnings else None
+    from ..services import assessment_qc_runner
+    background_tasks.add_task(assessment_qc_runner.run_in_background, patient_session_id)
     return assessment
